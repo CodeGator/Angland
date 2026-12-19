@@ -87,3 +87,9 @@ cargo check --target wasm32-unknown-unknown -p angland-app
 `cargo xtask web` builds `angland-app` for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies
 `crates/angland-app/web/index.html` next to the output in `dist/web`. The `wasm-bindgen` command
 must be the same version as the library in `Cargo.lock`.
+
+## README pictures
+
+`docs/images/` holds the pictures in the README. They are drawn without a window by
+`crates/angland-app/src/pictures.rs`; after a change to how the designer looks, make them again with
+`cargo test -p angland-app readme_pictures -- --ignored` (it needs a GPU, as the snapshot tests do).

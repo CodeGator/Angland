@@ -169,6 +169,11 @@ impl App {
     // ----- Documents -----
 
     /// Replaces the document with one from elsewhere (new, opened), forgetting the history.
+    #[cfg(test)]
+    pub(crate) fn load_for_picture(&mut self, doc: Document) {
+        self.load(doc);
+    }
+
     fn load(&mut self, doc: Document) {
         self.baseline = doc.clone();
         self.doc = doc;
@@ -838,7 +843,7 @@ impl eframe::App for App {
 
 impl App {
     /// One frame of the whole interface.
-    fn show(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.prev_hint = self.hint.take();
         self.handle_files(&ctx);

@@ -13,6 +13,8 @@ mod highlight;
 mod icons;
 mod inspector;
 mod palette;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pictures;
 mod preview;
 mod selection;
 mod splash;

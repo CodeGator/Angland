@@ -13,6 +13,8 @@ program or turn it into Rust code. It runs as a desktop program and in a web bro
   <img alt="Unsafe code is forbidden in Angland's own crates" src="https://img.shields.io/badge/unsafe%20code-forbidden-fad21e?style=flat-square&labelColor=16222c">
 </p>
 
+![The designer with a form open and its Create button selected](docs/images/designer.png)
+
 **Status:** version 0.1.0, under construction and not yet released. See [HANDOFF.md](HANDOFF.md).
 
 ## Features
@@ -28,6 +30,16 @@ program or turn it into Rust code. It runs as a desktop program and in a web bro
   program, raises actions for your buttons, repeats rows for your lists, and can call your own
   function to translate every text. It can also write an `egui_kittest` snapshot test of the screen.
 - **Bind to your program**: widgets, conditions, keyboard shortcuts and custom widgets of your own.
+
+## Screenshots
+
+**Try the design as it will run, in light or dark and at several window sizes**
+
+![The Preview tab showing a settings form](docs/images/preview.png)
+
+**Or turn it into Rust code for your program**
+
+![The Code tab showing the generated Rust](docs/images/code.png)
 
 ## Getting started
 

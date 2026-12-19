@@ -198,6 +198,7 @@ dependencies = [
  "egui",
  "egui-phosphor",
  "egui_dock",
+ "egui_kittest",
  "flate2",
  "image",
  "pollster 0.4.0",
