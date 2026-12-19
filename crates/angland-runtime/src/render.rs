@@ -35,17 +35,81 @@ pub struct Options {
 pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
     state.rects.clear();
     crate::theme::ensure_fonts(ui.ctx(), &doc.theme);
-    // The pictures of image widgets: egui reads them from bytes, with its loaders installed.
+    // The pictures of image widgets (egui reads them from bytes, with its loaders installed) and
+    // what each binding keeps: worked out when the document changes, not every frame.
     egui_extras::install_image_loaders(ui.ctx());
-    let pictures: std::sync::Arc<Vec<(String, std::sync::Arc<[u8]>)>> = std::sync::Arc::new(
-        doc.images
-            .iter()
-            .map(|i| (i.name.clone(), i.data.clone()))
-            .collect(),
-    );
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("angland-images"), pictures));
-    // What each binding keeps and starts as, for the conditions that test them.
+    derived(ui.ctx(), doc);
+    let style = std::sync::Arc::new(crate::theme::style_with_base(
+        ui.ctx(),
+        &doc.theme,
+        options.base.unwrap_or(doc.theme.base),
+    ));
+    ui.scope(|ui| {
+        ui.set_style(style.clone());
+        // The ground, under everything and across the whole visible area.
+        ui.painter()
+            .rect_filled(ui.clip_rect(), 0.0, style.visuals.panel_fill);
+        let top = Around {
+            flow: Flow::Column,
+            cross: Align::Auto,
+            id: u64::MAX,
+        };
+        node(ui, &doc.root, state, options, top);
+    });
+}
+
+/// What is worked out from a document, and kept while the document stays as it is.
+struct Derived {
+    /// The document this was worked out from.
+    doc: Document,
+    /// The pictures of image widgets.
+    pictures: Vec<Picture>,
+    /// What each binding keeps and starts as, for the conditions that test them.
+    bound: HashMap<String, Bound>,
+}
+
+/// A picture kept in the document, and the name egui knows it by.
+struct Picture {
+    name: String,
+    data: std::sync::Arc<[u8]>,
+    /// Made from what the picture is, so that a changed picture is a new one to egui, and one
+    /// that is gone can be forgotten.
+    uri: String,
+}
+
+fn derived_id() -> egui::Id {
+    egui::Id::new("angland-derived")
+}
+
+/// The [`Derived`] for `doc`, made again only if the document is not the one it was made from.
+fn derived(ctx: &egui::Context, doc: &Document) -> std::sync::Arc<Derived> {
+    use std::hash::{Hash, Hasher};
+
+    let old: Option<std::sync::Arc<Derived>> = ctx.data(|d| d.get_temp(derived_id()));
+    if let Some(old) = &old
+        && old.doc == *doc
+    {
+        return std::sync::Arc::clone(old);
+    }
+    let pictures: Vec<Picture> = doc
+        .images
+        .iter()
+        .map(|i| {
+            let mut hasher = std::hash::DefaultHasher::new();
+            i.data.hash(&mut hasher);
+            Picture {
+                name: i.name.clone(),
+                data: i.data.clone(),
+                uri: format!("bytes://angland/{}/{:016x}", i.name, hasher.finish()),
+            }
+        })
+        .collect();
+    // egui keeps every picture it was given until told to let it go.
+    for gone in old.iter().flat_map(|o| &o.pictures) {
+        if !pictures.iter().any(|p| p.uri == gone.uri) {
+            ctx.forget_image(&gone.uri);
+        }
+    }
     let mut bound: HashMap<String, Bound> = HashMap::new();
     let mut add = |n: &Node| {
         if let (Some(binding), Some(kind)) = (n.widget.binding(), n.widget.value_kind())
@@ -71,25 +135,13 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
             }
         }
     });
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("angland-bound"), std::sync::Arc::new(bound)));
-    let style = std::sync::Arc::new(crate::theme::style_with_base(
-        ui.ctx(),
-        &doc.theme,
-        options.base.unwrap_or(doc.theme.base),
-    ));
-    ui.scope(|ui| {
-        ui.set_style(style.clone());
-        // The ground, under everything and across the whole visible area.
-        ui.painter()
-            .rect_filled(ui.clip_rect(), 0.0, style.visuals.panel_fill);
-        let top = Around {
-            flow: Flow::Column,
-            cross: Align::Auto,
-            id: u64::MAX,
-        };
-        node(ui, &doc.root, state, options, top);
+    let made = std::sync::Arc::new(Derived {
+        doc: doc.clone(),
+        pictures,
+        bound,
     });
+    ctx.data_mut(|d| d.insert_temp(derived_id(), std::sync::Arc::clone(&made)));
+    made
 }
 
 /// A node's width and height as they apply here.
@@ -222,10 +274,8 @@ fn start_of(n: &Node) -> f64 {
 #[allow(clippy::float_cmp)]
 fn condition_holds(c: &Condition, ctx: &egui::Context, state: &State) -> bool {
     let bound = ctx
-        .data(|d| {
-            d.get_temp::<std::sync::Arc<HashMap<String, Bound>>>(egui::Id::new("angland-bound"))
-        })
-        .and_then(|all| all.get(c.binding.trim()).cloned());
+        .data(|d| d.get_temp::<std::sync::Arc<Derived>>(derived_id()))
+        .and_then(|all| all.bound.get(c.binding.trim()).cloned());
     let Some(bound) = bound else {
         return true;
     };
@@ -622,19 +672,17 @@ fn leaf_body(
             ui.checkbox(flag, text.as_str()).rect
         }
         Widget::Image { image } => {
-            let pictures = ui.ctx().data(|d| {
-                d.get_temp::<std::sync::Arc<Vec<(String, std::sync::Arc<[u8]>)>>>(egui::Id::new(
-                    "angland-images",
-                ))
-            });
-            let found = pictures.and_then(|list| {
-                list.iter()
-                    .find(|(name, _)| name == image)
-                    .map(|(_, data)| data.clone())
-            });
+            let found = ui
+                .ctx()
+                .data(|d| d.get_temp::<std::sync::Arc<Derived>>(derived_id()))
+                .and_then(|all| {
+                    all.pictures
+                        .iter()
+                        .find(|p| p.name == *image)
+                        .map(|p| (p.uri.clone(), p.data.clone()))
+                });
             match found {
-                Some(data) => {
-                    let uri = format!("bytes://angland/{image}/{}", data.len());
+                Some((uri, data)) => {
                     let picture = egui::Image::from_bytes(uri, egui::load::Bytes::from(data))
                         .max_size(vec2(w.unwrap_or(f32::INFINITY), h.unwrap_or(f32::INFINITY)));
                     ui.add(picture).rect
@@ -1284,6 +1332,21 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_changed_picture_is_a_new_one_to_egui_even_at_the_same_size() {
+        let ctx = egui::Context::default();
+        let mut doc = Document::new();
+        doc.add_image("logo", vec![1, 2, 3].into());
+        let first = derived(&ctx, &doc).pictures[0].uri.clone();
+        doc.images[0].data = vec![3, 2, 1].into();
+        let second = derived(&ctx, &doc).pictures[0].uri.clone();
+        assert_ne!(first, second);
+        assert!(std::sync::Arc::ptr_eq(
+            &derived(&ctx, &doc),
+            &derived(&ctx, &doc)
+        ));
+    }
+
     use angland_model::{Document, Kind, NodeId, Rgb, Sides};
     use egui::{Pos2, RawInput};
 

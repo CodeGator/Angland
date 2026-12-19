@@ -41,6 +41,59 @@ pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// The largest document text that is read: a bigger file is refused before it is parsed.
+pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
+/// The largest picture kept in a document, in bytes.
+pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+/// The largest picture kept in a document, in pixels along either side. Decoding a picture takes
+/// memory for every pixel, whatever size its file is.
+pub const MAX_IMAGE_SIDE: u32 = 8192;
+/// The most fonts a document may carry.
+pub const MAX_FONTS: usize = 16;
+
+/// The width and height in pixels a PNG or JPEG file says it has, read from its header without
+/// decoding it. `None` if the bytes are neither, or the header is cut short.
+#[must_use]
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    match image_extension(bytes)? {
+        "png" => {
+            // Signature (8), then the IHDR chunk: length (4), "IHDR" (4), width (4), height (4).
+            let ihdr = bytes.get(12..24)?;
+            if &ihdr[..4] != b"IHDR" {
+                return None;
+            }
+            let be = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+            Some((be(&ihdr[4..8]), be(&ihdr[8..12])))
+        }
+        _ => {
+            let mut i = 2;
+            while i + 4 <= bytes.len() {
+                if bytes[i] != 0xFF {
+                    i += 1;
+                    continue;
+                }
+                let marker = bytes[i + 1];
+                if marker == 0xFF || marker == 0x00 || (0xD0..=0xD9).contains(&marker) {
+                    // Padding, an escaped 0xFF, or a marker with no length.
+                    i += if marker == 0xFF { 1 } else { 2 };
+                    continue;
+                }
+                let len = usize::from(u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]));
+                let is_frame =
+                    (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+                if is_frame {
+                    let f = bytes.get(i + 5..i + 9)?;
+                    let height = u32::from(u16::from_be_bytes([f[0], f[1]]));
+                    let width = u32::from(u16::from_be_bytes([f[2], f[3]]));
+                    return Some((width, height));
+                }
+                i += 2 + len.max(2);
+            }
+            None
+        }
+    }
+}
+
 /// What can go wrong reading, writing or editing a document.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -151,6 +204,9 @@ impl Node {
     pub(crate) fn clamp_layouts(&mut self) {
         self.layout.clamp();
         self.style.clamp();
+        if let Widget::Repeat { rows, .. } = &mut self.widget {
+            *rows = (*rows).clamp(1, Widget::MAX_ROWS);
+        }
         for c in &mut self.children {
             c.clamp_layouts();
         }
@@ -602,6 +658,37 @@ impl Document {
         }
     }
 
+    /// Refuses fonts and pictures bigger than the designer would have kept: a file can hold
+    /// anything, and they are decoded as soon as they are drawn.
+    fn check_embedded(&self) -> Result<(), Error> {
+        if self.theme.fonts.len() > MAX_FONTS {
+            return Err(Error::Invalid(format!("more than {MAX_FONTS} fonts")));
+        }
+        if let Some(f) = self
+            .theme
+            .fonts
+            .iter()
+            .find(|f| f.data.len() > crate::theme::MAX_FONT_BYTES)
+        {
+            return Err(Error::Invalid(format!(
+                "the font \"{}\" is too big",
+                f.name
+            )));
+        }
+        for i in &self.images {
+            let too_big = |why: &str| Error::Invalid(format!("the picture \"{}\" {why}", i.name));
+            if i.data.len() > MAX_IMAGE_BYTES {
+                return Err(too_big("is too big"));
+            }
+            match image_size(&i.data) {
+                Some((w, h)) if w <= MAX_IMAGE_SIDE && h <= MAX_IMAGE_SIDE => {}
+                Some(_) => return Err(too_big("has too many pixels")),
+                None => return Err(too_big("is not a PNG or JPEG")),
+            }
+        }
+        Ok(())
+    }
+
     /// Writes the document as RON text.
     ///
     /// # Errors
@@ -619,6 +706,13 @@ impl Document {
     /// If the text is not RON of this shape, is from a newer Angland, or breaks the tree's rules
     /// (repeated ids, children inside something that is not a layout).
     pub fn from_ron(text: &str) -> Result<Self, Error> {
+        if text.len() > MAX_FILE_BYTES {
+            return Err(Error::Invalid(format!(
+                "the file is {} MB, more than the {} MB Angland opens",
+                text.len() / (1024 * 1024),
+                MAX_FILE_BYTES / (1024 * 1024)
+            )));
+        }
         // `implicit_some` lets a number stand where an optional one is expected, so files from
         // before a number became optional (a layout's spacing) still load.
         let mut doc: Document = ron::Options::default()
@@ -628,6 +722,7 @@ impl Document {
             return Err(Error::Version(doc.version));
         }
         doc.version = FORMAT_VERSION;
+        doc.check_embedded()?;
         if !doc.root.widget.is_container() {
             return Err(Error::Invalid("the top widget is not a layout".into()));
         }
@@ -1171,9 +1266,69 @@ mod tests {
         assert!(Document::from_ron(&text).is_err());
     }
 
+    /// The start of a PNG of the size given: enough for its header to be read.
+    fn png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut b = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&width.to_be_bytes());
+        b.extend_from_slice(&height.to_be_bytes());
+        b
+    }
+
+    #[test]
+    fn a_picture_declaring_too_many_pixels_is_refused_on_open() {
+        assert_eq!(image_size(&png_header(640, 480)), Some((640, 480)));
+        // A JPEG: start, a comment segment, then the frame header (height 300, width 200).
+        let jpg = [
+            0xFF, 0xD8, 0xFF, 0xFE, 0x00, 0x04, b'h', b'i', 0xFF, 0xC0, 0x00, 0x11, 8, 0x01, 0x2C,
+            0x00, 0xC8,
+        ];
+        assert_eq!(image_size(&jpg), Some((200, 300)));
+        assert_eq!(image_size(&jpg[..10]), None);
+        let mut doc = Document::new();
+        doc.add_image("big", png_header(MAX_IMAGE_SIDE + 1, 10).into());
+        let err = Document::from_ron(&doc.to_ron().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("too many pixels"), "{err}");
+        let mut doc = Document::new();
+        doc.add_image("ok", png_header(MAX_IMAGE_SIDE, MAX_IMAGE_SIDE).into());
+        assert!(Document::from_ron(&doc.to_ron().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_file_over_the_size_limit_is_refused_before_it_is_read() {
+        let text = " ".repeat(MAX_FILE_BYTES + 1);
+        let err = Document::from_ron(&text).unwrap_err();
+        assert!(err.to_string().contains("more than"), "{err}");
+    }
+
+    #[test]
+    fn too_many_sample_rows_are_brought_down_on_open() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let repeat = doc.create(Kind::Repeat);
+        let id = repeat.id;
+        doc.insert(root, 0, repeat).unwrap();
+        if let Some(Widget::Repeat { rows, .. }) = doc.get_mut(id).map(|n| &mut n.widget) {
+            *rows = 4_000_000_000;
+        }
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert!(matches!(
+            back.get(id).map(|n| &n.widget),
+            Some(Widget::Repeat { rows, .. }) if *rows == Widget::MAX_ROWS
+        ));
+        if let Some(Widget::Repeat { rows, .. }) = doc.get_mut(id).map(|n| &mut n.widget) {
+            *rows = 0;
+        }
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert!(matches!(
+            back.get(id).map(|n| &n.widget),
+            Some(Widget::Repeat { rows: 1, .. })
+        ));
+    }
+
     #[test]
     fn pictures_are_kept_under_their_own_names_and_survive_a_save() {
-        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        let png = png_header(1, 1);
         assert_eq!(image_extension(&png), Some("png"));
         assert_eq!(image_extension(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
         assert_eq!(image_extension(b"GIF89a"), None);

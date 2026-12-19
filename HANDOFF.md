@@ -105,6 +105,14 @@ quotes; git has those.
   written in the designer is the key, and the designer and Preview show it as written. Not translated:
   the "Not a web address" note and Custom widgets' own text. `samples/translated.frx` is compiled by
   `angland-codegen-check`.
+- **Limits and failures (audit, done):** `Document::from_ron` refuses a file over 64 MB, over 16 fonts, a
+  font over 12 MB, or a picture over 4 MB / 8192 px a side (header read by `image_size`), and brings
+  `Repeat.rows` to 1..=`Widget::MAX_ROWS` (20). A save snapshots the document (`App::saving`), so one that
+  lands after more edits leaves it dirty. Failures go through `App::problem` (red in the status bar until
+  dismissed or 10 s). The renderer's pictures and bindings are cached per document (`render.rs` `Derived`),
+  picture URIs carry a hash and gone ones are forgotten. The Code view shares `Arc<Generated>` and caches
+  its highlighted galley. Left alone on purpose: the per-frame `doc != baseline` compare (47 µs at 2,000
+  widgets). Untested: very deep nesting in a file, fuzzed fonts, escaping of odd text in generated code.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

@@ -766,6 +766,10 @@ fn spacing(value: &mut Option<f32>) -> Prop<'_> {
 }
 
 impl Widget {
+    /// The most sample rows a `Repeat` draws. A file asking for more is brought down to this, as
+    /// each row is drawn (and copied) every frame.
+    pub const MAX_ROWS: usize = 20;
+
     /// A new widget of `kind` with sensible starting properties.
     #[must_use]
     pub fn new(kind: Kind) -> Self {
@@ -1175,7 +1179,7 @@ impl Widget {
                     label: "Sample rows",
                     value: rows,
                     min: 1,
-                    max: 20,
+                    max: Self::MAX_ROWS,
                 },
                 spacing(s),
             ],

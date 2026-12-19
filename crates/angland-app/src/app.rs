@@ -66,6 +66,20 @@ enum Choice {
     Cancel,
 }
 
+/// What the Code view's laid-out text depends on besides the code: dark or light, the font size,
+/// the pixel density, and the wrap width (as bits).
+pub(crate) type CodeGalleyKey = ((bool, u32, u32), u32);
+
+/// Something that went wrong, shown in red in the status bar.
+pub(crate) struct Problem {
+    pub(crate) text: String,
+    /// When it was first drawn, in egui's seconds; filled in by the first frame that shows it.
+    pub(crate) since: Option<f64>,
+}
+
+/// How long a problem stays in the status bar if it is not dismissed, in seconds.
+const PROBLEM_SECONDS: f64 = 10.0;
+
 /// The designer.
 pub struct App {
     pub(crate) doc: Document,
@@ -96,11 +110,17 @@ pub struct App {
     pub(crate) preview_settings: crate::preview::Settings,
     pub(crate) files: Files,
     /// The Rust made from the document, and the document it was made from.
-    pub(crate) code: Option<(Document, angland_codegen::Generated)>,
+    pub(crate) code: Option<(Document, std::sync::Arc<angland_codegen::Generated>)>,
+    /// The Code view's highlighted text, and what it was laid out for.
+    pub(crate) code_galley: Option<(CodeGalleyKey, std::sync::Arc<egui::Galley>)>,
     file_name: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     path: Option<std::path::PathBuf>,
     dirty: bool,
+    /// The document as it was when the save now under way was asked for. A save dialog can stay
+    /// open while the user keeps editing, so a finished save only makes the document clean if it
+    /// still equals this.
+    saving: Option<Document>,
     /// What the user is being asked about, while the unsaved-changes question is up.
     pub(crate) ask: Option<Leave>,
     /// What to do once the save the user asked for has finished.
@@ -109,6 +129,9 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     may_close: bool,
     pub(crate) status: String,
+    /// The last thing that went wrong, kept in view until it is dismissed or has been there a
+    /// while, since `status` is replaced by the next thing the user does.
+    pub(crate) problem: Option<Problem>,
     title: String,
     /// Whether the About window is open.
     pub(crate) show_about: bool,
@@ -157,20 +180,30 @@ impl App {
             preview_settings: crate::preview::Settings::default(),
             files: Files::new(),
             code: None,
+            code_galley: None,
             file_name: None,
             #[cfg(not(target_arch = "wasm32"))]
             path: None,
             dirty: false,
+            saving: None,
             ask: None,
             after_save: None,
             #[cfg(not(target_arch = "wasm32"))]
             may_close: false,
             status: "Drag a widget from the palette onto the canvas, or click one to add it."
                 .into(),
+            problem: None,
             title: String::new(),
             show_about: false,
             about: crate::about::AboutState::default(),
         }
+    }
+
+    /// Reports that something failed: in the status bar like anything else, and in red there until
+    /// the user dismisses it or it has been up a while.
+    pub(crate) fn problem(&mut self, text: String) {
+        self.status.clone_from(&text);
+        self.problem = Some(Problem { text, since: None });
     }
 
     // ----- Documents -----
@@ -190,6 +223,7 @@ impl App {
         self.design = State::default();
         self.preview = State::default();
         self.dirty = false;
+        self.saving = None;
     }
 
     /// Does `leave`, or asks first if there are unsaved changes.
@@ -278,10 +312,11 @@ impl App {
         let text = match self.doc.to_ron() {
             Ok(t) => t,
             Err(e) => {
-                self.status = e.to_string();
+                self.problem(e.to_string());
                 return;
             }
         };
+        self.saving = Some(self.doc.clone());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = &self.path {
             self.files.save_to(path, &text);
@@ -292,8 +327,11 @@ impl App {
 
     fn save_as(&mut self, ctx: &egui::Context) {
         match self.doc.to_ron() {
-            Ok(text) => self.save_as_text(ctx, text),
-            Err(e) => self.status = e.to_string(),
+            Ok(text) => {
+                self.saving = Some(self.doc.clone());
+                self.save_as_text(ctx, text);
+            }
+            Err(e) => self.problem(e.to_string()),
         }
     }
 
@@ -318,13 +356,20 @@ impl App {
                         #[cfg(target_arch = "wasm32")]
                         let _ = path;
                     }
-                    Err(e) => self.status = format!("Could not open {name}: {e}"),
+                    Err(e) => self.problem(format!("Could not open {name}: {e}")),
                 },
                 Event::Saved { name, path } => {
-                    self.dirty = false;
+                    // Edits made while the dialog was open are not in the file.
+                    let unchanged = self.saving.take().is_none_or(|saved| saved == self.doc);
                     self.status = format!("Saved {name}.");
-                    if let Some(next) = self.after_save.take() {
-                        self.leave(ctx, next);
+                    if unchanged {
+                        self.dirty = false;
+                        if let Some(next) = self.after_save.take() {
+                            self.leave(ctx, next);
+                        }
+                    } else {
+                        self.after_save = None;
+                        self.status = format!("Saved {name}, but the document changed since.");
                     }
                     self.file_name = Some(name);
                     #[cfg(not(target_arch = "wasm32"))]
@@ -339,10 +384,14 @@ impl App {
                 Event::Exported { folder, files } => {
                     self.status = format!("Exported {files} file(s) to {folder}.");
                 }
-                Event::SaveCancelled => self.after_save = None,
-                Event::Failed(message) => {
+                Event::SaveCancelled => {
+                    self.saving = None;
                     self.after_save = None;
-                    self.status = message;
+                }
+                Event::Failed(message) => {
+                    self.saving = None;
+                    self.after_save = None;
+                    self.problem(message);
                 }
             }
         }
@@ -362,14 +411,25 @@ impl App {
 
     /// Keeps a picture in the document, and gives it to the selected image widget.
     pub(crate) fn add_image(&mut self, file_name: &str, bytes: Vec<u8>) {
-        /// Pictures are kept inside the file, so a huge one would make every save slow.
-        const MAX_IMAGE: usize = 4 * 1024 * 1024;
-        if angland_model::image_extension(&bytes).is_none() {
-            self.status = format!("Could not use {file_name}: only PNG and JPEG pictures.");
+        // Pictures are kept inside the file, so a huge one would make every save slow; and a
+        // file with one too big to open again is no use.
+        let Some((w, h)) = angland_model::image_size(&bytes) else {
+            self.problem(format!(
+                "Could not use {file_name}: only PNG and JPEG pictures."
+            ));
+            return;
+        };
+        if bytes.len() > angland_model::MAX_IMAGE_BYTES {
+            self.problem(format!(
+                "{file_name} is bigger than 4 MB, so it was not kept."
+            ));
             return;
         }
-        if bytes.len() > MAX_IMAGE {
-            self.status = format!("{file_name} is bigger than 4 MB, so it was not kept.");
+        let side = angland_model::MAX_IMAGE_SIDE;
+        if w > side || h > side {
+            self.problem(format!(
+                "{file_name} is {w} by {h} pixels; the most is {side}."
+            ));
             return;
         }
         let stem = std::path::Path::new(file_name)
@@ -388,8 +448,15 @@ impl App {
 
     /// Keeps a font file in the document's theme, if it is a font egui can use.
     pub(crate) fn add_font(&mut self, file_name: &str, bytes: Vec<u8>) {
+        if self.doc.theme.fonts.len() >= angland_model::MAX_FONTS {
+            self.problem(format!(
+                "A document can keep {} fonts; remove one before importing another.",
+                angland_model::MAX_FONTS
+            ));
+            return;
+        }
         if let Err(why) = angland_runtime::check_font(&bytes) {
-            self.status = format!("Could not use {file_name}: {why}.");
+            self.problem(format!("Could not use {file_name}: {why}."));
             return;
         }
         let stem = std::path::Path::new(file_name)
@@ -460,7 +527,7 @@ impl App {
                 };
                 self.select_all_of(&ids);
             }
-            Err(e) => self.status = format!("Could not paste: {e}"),
+            Err(e) => self.problem(format!("Could not paste: {e}")),
         }
     }
 
@@ -479,7 +546,7 @@ impl App {
                 self.select_only(Some(id));
                 self.status = format!("Added {name} to {place}.");
             }
-            Err(e) => self.status = format!("Could not add {name}: {e}"),
+            Err(e) => self.problem(format!("Could not add {name}: {e}")),
         }
     }
 
@@ -529,7 +596,7 @@ impl App {
                             self.status = format!("Moved {name} to {place}.");
                         }
                     }
-                    Err(e) => self.status = format!("Could not move it: {e}"),
+                    Err(e) => self.problem(format!("Could not move it: {e}")),
                 }
             }
         }
@@ -859,9 +926,31 @@ impl App {
         self.about_window(&ctx);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        let now = ctx.input(|i| i.time);
+        if let Some(p) = &mut self.problem {
+            let since = *p.since.get_or_insert(now);
+            if now - since >= PROBLEM_SECONDS {
+                self.problem = None;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                    PROBLEM_SECONDS - (now - since),
+                ));
+            }
+        }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(&self.status);
+                if let Some(p) = &self.problem {
+                    ui.colored_label(ui.visuals().error_fg_color, &p.text);
+                    if ui.small_button("×").on_hover_text("Dismiss").clicked() {
+                        self.problem = None;
+                    }
+                }
+                if self.problem.as_ref().is_none_or(|p| p.text != self.status) {
+                    if self.problem.is_some() {
+                        ui.separator();
+                    }
+                    ui.label(&self.status);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(self.window_title());
                 });
@@ -1635,6 +1724,49 @@ mod tests {
         h.frame(&mut app, vec![]);
         assert_eq!(app.after_save, None);
         assert!(app.dirty && !app.doc.root.children.is_empty());
+    }
+
+    #[test]
+    fn a_problem_stays_in_view_after_the_status_moves_on_and_then_goes() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        app.problem("Could not save t.frx: disk full".into());
+        h.frame(&mut app, vec![]);
+        app.add_widget(Kind::Button);
+        h.frame(&mut app, vec![]);
+        assert!(app.status.starts_with("Added"), "{}", app.status);
+        assert!(
+            app.problem
+                .as_ref()
+                .is_some_and(|p| p.text.contains("disk full")),
+            "the failure is not hidden by the next message"
+        );
+        h.time += PROBLEM_SECONDS + 1.0;
+        h.frame(&mut app, vec![]);
+        assert!(app.problem.is_none(), "it goes after a while");
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_more_edits_leaves_the_document_unsaved() {
+        let (mut app, _) = app_with_row();
+        let mut h = Harness::new();
+        app.dirty = true;
+        // A save is asked for, and the dialog is still open when another edit is made.
+        app.saving = Some(app.doc.clone());
+        app.after_save = Some(Leave::New);
+        app.add_widget(Kind::Button);
+        h.frame(&mut app, vec![]);
+        app.files
+            .tx_for_tests()
+            .send(crate::files::Event::Saved {
+                name: "t.frx".into(),
+                path: None,
+            })
+            .unwrap();
+        h.frame(&mut app, vec![]);
+        assert!(app.dirty, "the new widget is not in the file");
+        assert_eq!(app.after_save, None, "so it does not go on to lose it");
+        assert!(!app.doc.root.children.is_empty());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

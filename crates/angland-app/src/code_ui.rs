@@ -1,5 +1,7 @@
 //! The Code view and exporting: the design as Rust.
 
+use std::sync::Arc;
+
 use angland_codegen::Generated;
 use egui::Ui;
 
@@ -7,13 +9,21 @@ use crate::app::App;
 
 impl App {
     /// The generated code for the document as it is now, made again only when it has changed.
-    fn generated(&mut self) -> &Generated {
-        let stale = self.code.as_ref().is_none_or(|(doc, _)| *doc != self.doc);
-        if stale {
-            let generated = angland_codegen::generate(&self.doc, angland_runtime::bundled_fonts());
-            self.code = Some((self.doc.clone(), generated));
+    ///
+    /// Shared, not copied: it holds the fonts' bytes, and the Code view asks every frame.
+    fn generated(&mut self) -> Arc<Generated> {
+        if let Some((doc, generated)) = &self.code
+            && *doc == self.doc
+        {
+            return Arc::clone(generated);
         }
-        &self.code.as_ref().expect("made just above").1
+        let generated = Arc::new(angland_codegen::generate(
+            &self.doc,
+            angland_runtime::bundled_fonts(),
+        ));
+        self.code = Some((self.doc.clone(), Arc::clone(&generated)));
+        self.code_galley = None;
+        generated
     }
 
     /// Puts the generated code on the clipboard.
@@ -26,16 +36,21 @@ impl App {
     /// Writes the generated code and its fonts to a folder the user picks (in the browser, a zip
     /// to download).
     pub(crate) fn export_rust(&mut self, ctx: &egui::Context) {
-        let generated = self.generated().clone();
+        let generated = self.generated();
         #[cfg(not(target_arch = "wasm32"))]
-        self.files.export_folder(ctx, generated);
+        self.files.export_folder(ctx, Generated::clone(&generated));
         #[cfg(target_arch = "wasm32")]
         {
-            let mut files = vec![("ui.rs".to_owned(), generated.code.into_bytes())];
-            files.extend(generated.fonts.into_iter().map(|f| (f.path, f.data)));
+            let mut files = vec![("ui.rs".to_owned(), generated.code.clone().into_bytes())];
+            files.extend(
+                generated
+                    .fonts
+                    .iter()
+                    .map(|f| (f.path.clone(), f.data.clone())),
+            );
             match crate::zip::stored(&files) {
                 Some(zip) => self.files.download(ctx, "angland-ui.zip", zip),
-                None => self.status = "The code and fonts are too big to put in a zip.".into(),
+                None => self.problem("The code and fonts are too big to put in a zip.".into()),
             }
         }
     }
@@ -43,7 +58,7 @@ impl App {
     /// The Code view: what the design comes to as Rust, to read before it is exported.
     pub(crate) fn code_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let generated = self.generated().clone();
+        let generated = self.generated();
         ui.horizontal(|ui| {
             if ui.button("Copy").clicked() {
                 self.copy_code(&ctx);
@@ -117,9 +132,21 @@ impl App {
                 let mut text = generated.code.as_str();
                 let font = egui::TextStyle::Monospace.resolve(ui.style());
                 let dark = ui.visuals().dark_mode;
+                // Highlighting is the slow part, so its result is kept until the code, the look or
+                // the width changes.
+                let key = (dark, font.size.to_bits(), ui.pixels_per_point().to_bits());
+                let mut cached = self.code_galley.take();
                 let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                    let key = (key, wrap.to_bits());
+                    if let Some((k, galley)) = &cached
+                        && *k == key
+                    {
+                        return Arc::clone(galley);
+                    }
                     let job = crate::highlight::layout(text.as_str(), font.clone(), dark, wrap);
-                    ui.fonts_mut(|f| f.layout_job(job))
+                    let galley = ui.fonts_mut(|f| f.layout_job(job));
+                    cached = Some((key, Arc::clone(&galley)));
+                    galley
                 };
                 ui.add(
                     egui::TextEdit::multiline(&mut text)
@@ -128,6 +155,7 @@ impl App {
                         .layouter(&mut layouter)
                         .desired_width(f32::INFINITY),
                 );
+                self.code_galley = cached;
             });
     }
 }

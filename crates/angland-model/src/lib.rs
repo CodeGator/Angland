@@ -17,7 +17,10 @@ mod widget;
 
 pub use clip::is_clip;
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
-pub use document::{EmbeddedImage, image_extension};
+pub use document::{
+    EmbeddedImage, MAX_FILE_BYTES, MAX_FONTS, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, image_extension,
+    image_size,
+};
 pub use gate::{Condition, Gate, Test, ValueKind};
 pub use history::History;
 pub use layout::{Align, Content, Layout, Sides, Size};
