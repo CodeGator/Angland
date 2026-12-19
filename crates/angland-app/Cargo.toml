@@ -21,10 +21,12 @@ workspace = true
 angland-model.workspace = true
 angland-runtime.workspace = true
 angland-codegen.workspace = true
-eframe.workspace = true
+eframe = { workspace = true, features = ["persistence"] }
 egui.workspace = true
 # Its async dialogs work natively and in the browser (where saving is a download).
 rfd = "0.15"
+# The panels you can drag about.
+egui_dock = { version = "0.21", features = ["serde"] }
 # The icons of the palette and the widget list: a font, so they take the text colour.
 egui-phosphor = { version = "0.14", default-features = false, features = ["regular"] }
 # The About window's list of components (made by build.rs) and its icon.
@@ -32,6 +34,10 @@ flate2 = "1"
 serde = { workspace = true }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+# What eframe saves with, to test the saved layout the way it will be.
+ron.workspace = true
 
 [build-dependencies]
 flate2 = "1"

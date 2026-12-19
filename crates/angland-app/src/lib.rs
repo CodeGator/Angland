@@ -7,6 +7,7 @@ mod about;
 mod app;
 mod canvas;
 mod code_ui;
+mod dock;
 mod files;
 mod highlight;
 mod icons;

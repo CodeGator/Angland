@@ -29,8 +29,6 @@ enum Place {
 impl App {
     /// Lists the document's widgets; click one to select it, drag one to move it.
     pub(crate) fn tree_ui(&mut self, ui: &mut Ui) {
-        ui.heading("Widgets");
-        ui.add_space(4.0);
         let mut rows = Vec::new();
         collect(&self.doc.root, 0, &mut rows);
         let accent = ui.visuals().selection.stroke.color;

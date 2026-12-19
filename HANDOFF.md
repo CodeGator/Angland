@@ -52,6 +52,11 @@ quotes; git has those.
   for integer types). Same path with two types only warns (the user's compiler will object).
   A ComboBox/RadioGroup can name an `enum_type` and a variant per item (Copy + PartialEq enum);
   invalid names warn and fall back to a `usize`. `samples/own-types.ron` is compiled in parity.
+- **Docking:** the seven panels (Palette, Widgets, Properties, Theme, Design, Preview, Code) are
+  `egui_dock` 0.21 tabs (`angland-app/src/dock.rs`), all closable; View lists them with ticks to
+  show or hide each, and Reset layout restores the default. The arrangement is saved in eframe's
+  storage (`LAYOUT_KEY`, now v2; a saved one with a pane twice is ignored). There is no "mode"
+  any more: Code and Preview can sit beside Design.
 - **Icons:** the palette (icon-only buttons, name in the hover tip) and the widget list use the
   Phosphor font (`egui-phosphor` 0.14, matches egui 0.36; `angland-app/src/icons.rs` maps Kind to
   icon). The runtime replaces egui's fonts as a whole, so the app registers the font with

@@ -66,26 +66,6 @@ enum Choice {
     Cancel,
 }
 
-/// What the right-hand panel shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RightTab {
-    /// The selected widget's properties and layout.
-    Properties,
-    /// The document's theme.
-    Theme,
-}
-
-/// What the central area shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
-    /// The canvas: select, drop and arrange widgets.
-    Design,
-    /// The UI as a program would show it: buttons click, boxes take text.
-    Preview,
-    /// The design as Rust code.
-    Code,
-}
-
 /// The designer.
 pub struct App {
     pub(crate) doc: Document,
@@ -96,9 +76,8 @@ pub struct App {
     /// no text box has focus, so dragging a slider or typing a name is one step to undo.
     edit_base: Option<Document>,
     pub(crate) selected: Option<NodeId>,
-    pub(crate) mode: Mode,
-    /// Which tab of the right-hand panel is open.
-    pub(crate) right_tab: RightTab,
+    /// Where the panels are.
+    pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// Where a drop would go, as found this frame. The widget list is drawn before the canvas, so
     /// the canvas sees the list's answer at once and the list sees the canvas's a frame late.
     pub(crate) hint: Option<DropHint>,
@@ -139,7 +118,11 @@ impl App {
         angland_runtime::add_font_hook(&cc.egui_ctx, |fonts| {
             egui_phosphor::add_to_fonts(fonts, egui_phosphor::Variant::Regular);
         });
-        Self::blank()
+        let mut app = Self::blank();
+        if let Some(dock) = crate::dock::restore(cc.storage) {
+            app.dock = dock;
+        }
+        app
     }
 
     fn blank() -> Self {
@@ -150,8 +133,7 @@ impl App {
             history: History::new(),
             edit_base: None,
             selected: None,
-            mode: Mode::Design,
-            right_tab: RightTab::Properties,
+            dock: crate::dock::default_layout(),
             hint: None,
             prev_hint: None,
             palette_rects: Vec::new(),
@@ -632,16 +614,26 @@ impl App {
                     ui.close();
                 }
             });
+            ui.menu_button("View", |ui| {
+                // A tick for each panel that is open; clicking one closes or opens it.
+                for pane in crate::dock::Pane::ALL {
+                    let mut open = self.dock.find_tab(&pane).is_some();
+                    if ui.checkbox(&mut open, pane.title()).clicked() {
+                        crate::dock::toggle(&mut self.dock, pane);
+                    }
+                }
+                ui.separator();
+                if ui.button("Reset layout").clicked() {
+                    self.dock = crate::dock::default_layout();
+                    ui.close();
+                }
+            });
             ui.menu_button("Help", |ui| {
                 if ui.button("About Angland").clicked() {
                     self.show_about = true;
                     ui.close();
                 }
             });
-            ui.separator();
-            ui.selectable_value(&mut self.mode, Mode::Design, "Design");
-            ui.selectable_value(&mut self.mode, Mode::Preview, "Preview");
-            ui.selectable_value(&mut self.mode, Mode::Code, "Code");
         });
     }
 
@@ -655,6 +647,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, crate::dock::LAYOUT_KEY, &self.dock);
     }
 }
 
@@ -677,35 +673,7 @@ impl App {
                 });
             });
         });
-        egui::Panel::left("tools")
-            .default_size(260.0)
-            .min_size(180.0)
-            .show(ui, |ui| {
-                self.palette_ui(ui);
-                ui.separator();
-                self.tree_ui(ui);
-            });
-        egui::Panel::right("inspector")
-            .default_size(300.0)
-            .min_size(220.0)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.right_tab, RightTab::Properties, "Properties");
-                    ui.selectable_value(&mut self.right_tab, RightTab::Theme, "Theme");
-                });
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.right_tab {
-                        RightTab::Properties => self.inspector_ui(ui),
-                        RightTab::Theme => self.theme_ui(ui),
-                    });
-            });
-        egui::CentralPanel::default().show(ui, |ui| match self.mode {
-            Mode::Design => self.canvas_ui(ui),
-            Mode::Preview => self.preview_ui(ui),
-            Mode::Code => self.code_ui(ui),
-        });
+        self.dock_ui(ui);
 
         self.drag_label(&ctx);
         if self.hint != self.prev_hint {
@@ -722,7 +690,7 @@ impl App {
 }
 
 impl App {
-    fn preview_ui(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn preview_ui(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::both().show(ui, |ui| {
             angland_runtime::show(ui, &self.doc, &mut self.preview, Options::default());
         });
@@ -1198,11 +1166,13 @@ mod tests {
     }
 
     #[test]
-    fn the_theme_tab_and_the_properties_tab_both_draw() {
-        for tab in [RightTab::Properties, RightTab::Theme] {
+    fn the_theme_pane_and_the_properties_pane_both_draw() {
+        // Each of them in front, by making it the tab shown in its group.
+        for pane in [crate::dock::Pane::Properties, crate::dock::Pane::Theme] {
             let (mut app, row) = app_with_row();
             app.selected = Some(row);
-            app.right_tab = tab;
+            let at = app.dock.find_tab(&pane).expect("in the layout");
+            app.dock.set_active_tab(at).expect("a tab that is there");
             let mut h = Harness::new();
             for _ in 0..3 {
                 h.frame(&mut app, vec![]);
@@ -1341,7 +1311,11 @@ mod tests {
     #[test]
     fn the_code_view_shows_the_design_as_rust_and_follows_edits() {
         let (mut app, _) = app_with_row();
-        app.mode = Mode::Code;
+        let at = app
+            .dock
+            .find_tab(&crate::dock::Pane::Code)
+            .expect("in the layout");
+        app.dock.set_active_tab(at).expect("a tab that is there");
         let mut h = Harness::new();
         for _ in 0..3 {
             h.frame(&mut app, vec![]);

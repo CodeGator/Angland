@@ -5,19 +5,13 @@ use egui::{Button, DragAndDrop, RichText, Sense, Ui, vec2};
 
 use crate::app::{App, Payload};
 
-/// How tall the palette grows before it scrolls, in points. The widget list gets the rest.
-const HEIGHT: f32 = 260.0;
-
 impl App {
     /// Lists the kinds. Click one to add it, or drag it onto the canvas or the widget list.
     pub(crate) fn palette_ui(&mut self, ui: &mut Ui) {
-        ui.heading("Palette");
-        ui.add_space(4.0);
         self.palette_rects.clear();
         egui::ScrollArea::vertical()
             .id_salt("palette")
-            .max_height(HEIGHT)
-            .auto_shrink([false, true])
+            .auto_shrink([false, false])
             .show(ui, |ui| {
                 for category in Category::ALL {
                     ui.label(RichText::new(category.name()).weak().small());

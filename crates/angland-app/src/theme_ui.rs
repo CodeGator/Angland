@@ -8,7 +8,6 @@ use crate::app::App;
 impl App {
     /// Edits the document's theme.
     pub(crate) fn theme_ui(&mut self, ui: &mut Ui) {
-        ui.heading("Theme");
         ui.weak("The look of the whole design. It is saved in the file.");
         ui.add_space(6.0);
 

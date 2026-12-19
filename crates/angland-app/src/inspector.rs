@@ -11,8 +11,6 @@ use crate::theme_ui::{base_colors, optional_color, optional_number};
 impl App {
     /// Edits the selected widget.
     pub(crate) fn inspector_ui(&mut self, ui: &mut Ui) {
-        ui.heading("Properties");
-        ui.add_space(4.0);
         let Some(id) = self.selected else {
             ui.weak("Select a widget on the canvas or in the list.");
             return;
