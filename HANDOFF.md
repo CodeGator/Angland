@@ -8,8 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-19)
 
-- **0.1.0** is the working branch, and nothing is released or on GitHub yet (the repository is
-  assumed to be `CodeGator/Angland`; no remote is set).
+- **0.2.0** is the working branch. 0.1.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.1.0:
+  installer, portable zip, web zip); the repository is `CodeGator/Angland`, `main` is the last release.
 - Built and checked by tests, clippy and `cargo check` for `wasm32-unknown-unknown`: the model, the
   runtime, and the designer (palette, widget list, canvas with drag-and-drop, inspector, undo and
   redo, open and save as RON). Dragging works from the palette to the canvas or the widget list,
@@ -134,7 +134,7 @@ quotes; git has those.
   `UPDATE_SNAPSHOTS=1` on the owner's GPU). **Not known:** whether the Windows CI runner (no GPU)
   renders it the same; if not, loosen the threshold or skip the test in CI. The generated modules in
   the example carry `#[rustfmt::skip]`, since build.rs rewrites them unformatted.
-- Widgets in 0.1.0 (27): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Repeated rows,
+- Widgets (27): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Repeated rows,
   Scroll area, Tabs, Window, Modal, Panel; Label, Button, Text edit, Check box, Hyperlink; Slider,
   Drag value, Colour picker, Combo box, Radio group; Progress bar, Spinner, Separator, Spacer,
   Image, Custom. `samples/controls.frx` uses most of them. Not yet seen in the app by the owner.

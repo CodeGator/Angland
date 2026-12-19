@@ -15,7 +15,7 @@ program or turn it into Rust code. It runs as a desktop program and in a web bro
 
 ![The designer with a form open and its Create button selected](docs/images/designer.png)
 
-**Status:** version 0.1.0, under construction and not yet released. See [HANDOFF.md](HANDOFF.md).
+**Status:** version 0.2.0 is under construction; 0.1.0 is the latest release. See [HANDOFF.md](HANDOFF.md).
 
 ## Features
 

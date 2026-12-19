@@ -5,7 +5,7 @@ code works). This file holds the rules that must never be missed.
 
 ## Always
 
-- **Build on the current version branch** (`0.1.0` and so on). Make no feature branches and
+- **Build on the current version branch** (`0.2.0` and so on). Make no feature branches and
   suggest none. New *version* branches are made only by a release (below).
 - **Version branches stay separate.** Never merge, or suggest merging, an older version branch
   into a newer one. Never commit or push to `main` except as a release does.

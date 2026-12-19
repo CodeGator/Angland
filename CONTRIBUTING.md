@@ -16,7 +16,7 @@ from building something that can't be taken.
 
 1. Fork the repository.
 2. Start your branch from the **current version branch**: the one named after the highest version
-   number, such as `0.1.0`. Not from `main`, which holds the last release.
+   number, such as `0.2.0`. Not from `main`, which holds the last release.
 3. Make your change, with tests where they make sense.
 4. Make sure it still builds for the browser as well as natively, since the designer runs in both:
 
