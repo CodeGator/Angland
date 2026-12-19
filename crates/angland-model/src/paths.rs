@@ -25,6 +25,13 @@ pub fn is_binding_path(s: &str) -> bool {
     !s.is_empty() && s.split('.').all(|p| is_name(p) && !KEYWORDS.contains(&p))
 }
 
+/// Whether `s` is a path to a function such as `crate::widgets::chart`: the same shape as a path
+/// to a type.
+#[must_use]
+pub fn is_function_path(s: &str) -> bool {
+    is_type_path(s)
+}
+
 /// Whether `s` is the name of one enum variant, such as `Light`.
 #[must_use]
 pub fn is_variant_name(s: &str) -> bool {

@@ -65,6 +65,8 @@ pub enum Kind {
     Separator,
     /// An empty gap.
     Spacer,
+    /// A place where the program's own code draws.
+    Custom,
     /// A container that lays its children out top to bottom.
     Vertical,
     /// A container that lays its children out left to right.
@@ -81,7 +83,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the palette shows them.
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::Vertical,
         Kind::Horizontal,
         Kind::Grid,
@@ -101,6 +103,7 @@ impl Kind {
         Kind::Spinner,
         Kind::Separator,
         Kind::Spacer,
+        Kind::Custom,
     ];
 
     /// The name shown to the user.
@@ -120,6 +123,7 @@ impl Kind {
             Kind::Spinner => "Spinner",
             Kind::Separator => "Separator",
             Kind::Spacer => "Spacer",
+            Kind::Custom => "Custom",
             Kind::Vertical => "Vertical layout",
             Kind::Horizontal => "Horizontal layout",
             Kind::Grid => "Grid",
@@ -143,7 +147,9 @@ impl Kind {
                 Category::Basic
             }
             Kind::Slider | Kind::DragValue | Kind::ComboBox | Kind::RadioGroup => Category::Input,
-            Kind::ProgressBar | Kind::Spinner | Kind::Separator | Kind::Spacer => Category::Display,
+            Kind::ProgressBar | Kind::Spinner | Kind::Separator | Kind::Spacer | Kind::Custom => {
+                Category::Display
+            }
         }
     }
 
@@ -405,6 +411,12 @@ pub enum Widget {
         /// How big the gap is, in points.
         size: f32,
     },
+    /// A place where the program's own code draws, such as a plot.
+    Custom {
+        /// The path of the function that draws it, such as `crate::widgets::chart`. Generated
+        /// code calls it as `function(ui, state)`.
+        function: String,
+    },
     /// Children top to bottom.
     Vertical {
         /// The gap between children, in points; the theme's if not set.
@@ -621,6 +633,9 @@ impl Widget {
             Kind::Spinner => Widget::Spinner,
             Kind::Separator => Widget::Separator { vertical: false },
             Kind::Spacer => Widget::Spacer { size: 16.0 },
+            Kind::Custom => Widget::Custom {
+                function: String::new(),
+            },
             Kind::Vertical => Widget::Vertical { spacing: None },
             Kind::Horizontal => Widget::Horizontal { spacing: None },
             Kind::Grid => Widget::Grid {
@@ -653,6 +668,7 @@ impl Widget {
             Widget::Spinner => Kind::Spinner,
             Widget::Separator { .. } => Kind::Separator,
             Widget::Spacer { .. } => Kind::Spacer,
+            Widget::Custom { .. } => Kind::Custom,
             Widget::Vertical { .. } => Kind::Vertical,
             Widget::Horizontal { .. } => Kind::Horizontal,
             Widget::Grid { .. } => Kind::Grid,
@@ -825,6 +841,7 @@ impl Widget {
             Widget::Spinner | Widget::ScrollArea => Vec::new(),
             Widget::Separator { vertical } => vec![flag("Vertical", vertical)],
             Widget::Spacer { size } => vec![number("Size", size, 0.0, 512.0, 0.5)],
+            Widget::Custom { function } => vec![text("Function", function)],
             Widget::Vertical { spacing: s }
             | Widget::Horizontal { spacing: s }
             | Widget::Group { spacing: s } => vec![spacing(s)],
@@ -862,7 +879,7 @@ mod tests {
             assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
         }
         // ALL is how the palette lists them: nothing may be missing.
-        assert_eq!(Kind::ALL.len(), 19);
+        assert_eq!(Kind::ALL.len(), 20);
     }
 
     #[test]

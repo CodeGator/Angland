@@ -484,6 +484,32 @@ fn leaf(
             // A gap has no widget to measure, so it is the ground the space covered.
             Rect::from_two_pos(before, after).expand(3.0)
         }
+        Widget::Custom { function } => {
+            // The program's own code draws this, which the designer can't run: a labelled box
+            // where it goes, as big as it was asked to be.
+            let size = vec2(w.unwrap_or(160.0), h.unwrap_or(80.0));
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let color = ui.visuals().weak_text_color();
+            ui.painter().rect_stroke(
+                rect.shrink(0.5),
+                4.0,
+                Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            let name = if function.trim().is_empty() {
+                "Custom"
+            } else {
+                function.trim()
+            };
+            ui.painter().with_clip_rect(rect).text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                name,
+                egui::TextStyle::Small.resolve(ui.style()),
+                color,
+            );
+            rect
+        }
         _ => ui.label("?").rect,
     }
 }

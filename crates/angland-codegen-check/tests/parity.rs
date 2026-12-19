@@ -87,6 +87,7 @@ fn every_sample_was_generated_and_compiled() {
         "sign_in",
         "bindings",
         "own_types",
+        "custom",
         "everything",
         "plain",
     ] {
@@ -100,6 +101,12 @@ fn the_generated_code_draws_what_the_designer_does() {
         let doc = document(name);
         let want = designer(&doc);
         let got = run(name, &Context::default(), SCREEN, FRAMES);
+        if *name == "custom" {
+            // What a custom widget looks like is up to the program: the designer draws a box where
+            // it goes and the generated code calls the program's function. It only has to run.
+            assert!(!got.paints.is_empty(), "{name}: nothing was drawn");
+            continue;
+        }
         assert!(
             (want.used - got.used).abs().max_elem() < 1.5,
             "{name}: the designer used {:?}, the generated code {:?}",

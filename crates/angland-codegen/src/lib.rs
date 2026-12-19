@@ -650,4 +650,35 @@ mod tests {
             assert!(!g.code.contains("VALUES"));
         }
     }
+
+    fn custom(function: &str) -> Document {
+        with(Kind::Custom, |w| {
+            if let Widget::Custom { function: f } = w {
+                *f = function.into();
+            }
+        })
+    }
+
+    #[test]
+    fn a_custom_widget_calls_the_programs_function_with_the_ui_and_the_state() {
+        let g = generate(&custom("crate::widgets::chart"), FONTS);
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        assert!(
+            g.code
+                .contains("ui.scope(|ui| crate::widgets::chart(ui, state))"),
+            "{}",
+            g.code
+        );
+    }
+
+    #[test]
+    fn a_custom_widget_with_no_usable_function_draws_a_note_and_says_so() {
+        for (function, why) in [("", "has no function"), ("not a path()", "is not a path")] {
+            let g = generate(&custom(function), FONTS);
+            assert_eq!(g.warnings.len(), 1, "{:?}", g.warnings);
+            assert!(g.warnings[0].contains(why), "{}", g.warnings[0]);
+            assert!(g.code.contains("(no function)"));
+            assert!(!g.code.contains("(ui, state)).response"));
+        }
+    }
 }

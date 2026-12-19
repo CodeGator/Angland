@@ -21,7 +21,7 @@ Most programs already have a struct for what the screen edits. A binding like `s
 with a type the designer knows (`bool`, `String`, a number type, an enum), would let the generated
 `show` work on that struct and leave `State` out.
 
-## 3. A slot for your own widgets
+## 3. A slot for your own widgets (the Custom node is done; components and several files are not)
 
 *Missing:* anything the designer does not know cannot be on the screen.
 

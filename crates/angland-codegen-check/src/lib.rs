@@ -6,6 +6,33 @@
 
 include!(concat!(env!("OUT_DIR"), "/all.rs"));
 
+/// What `samples/custom.ron` calls to draw its custom widgets: the program's own code, which here
+/// reads the generated state.
+pub fn my_chart(ui: &mut egui::Ui, state: &mut custom::State) {
+    ui.label(format!("{} points", state.points));
+    ui.allocate_space(egui::vec2(60.0, 20.0));
+}
+
+/// What the `everything` document calls for its custom widgets, with a size and look of the
+/// designer's placeholder so that the two can be compared.
+pub fn draw_custom<S>(ui: &mut egui::Ui, _state: &mut S) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 80.0), egui::Sense::hover());
+    let color = ui.visuals().weak_text_color();
+    ui.painter().rect_stroke(
+        rect.shrink(0.5),
+        4.0,
+        egui::Stroke::new(1.0, color),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().with_clip_rect(rect).text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "crate::draw_custom",
+        egui::TextStyle::Small.resolve(ui.style()),
+        color,
+    );
+}
+
 /// An enum of the program's own, kept by a combo box in `samples/own-types.ron`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {

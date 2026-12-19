@@ -15,7 +15,7 @@ mod widget;
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
 pub use history::History;
 pub use layout::{Align, Content, Layout, Sides, Size};
-pub use paths::{is_binding_path, is_type_path, is_variant_name};
+pub use paths::{is_binding_path, is_function_path, is_type_path, is_variant_name};
 pub use style::{Border, Style};
 pub use theme::{
     BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,

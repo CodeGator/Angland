@@ -52,15 +52,21 @@ quotes; git has those.
   for integer types). Same path with two types only warns (the user's compiler will object).
   A ComboBox/RadioGroup can name an `enum_type` and a variant per item (Copy + PartialEq enum);
   invalid names warn and fall back to a `usize`. `samples/own-types.ron` is compiled in parity.
+- **Custom widget (roadmap 3):** a leaf that names a function (`crate::widgets::chart`); generated
+  code calls `function(ui, state)` inside the node's size (`State` is the program's own type when
+  there is a root type). The designer only draws a labelled box (160x80 unless sized), so its
+  Natural size is a guess. No function / a bad path: a note and a warning. Parity skips
+  `samples/custom.ron` (the look is the program's); `everything` uses a function that draws the
+  same box. Reusable components and multi-file designs are not done.
 - **`angland-cli`** (roadmap 1): `generate <ron> -o <rs> [--check]`, exit 0/1 (stale)/2. Binary
   is `angland-cli`, not `angland`, which is the designer. It needs no egui (the bundled fonts live
   in `angland-model`). Export in the designer and the CLI both call `angland_codegen::files`.
   `angland-build` (`generate(design, output)` for build.rs) writes a file under `src/`, not into OUT_DIR, because the generated file's `#![allow]` can't be
   `include!`d. The release workflow now puts `angland-cli.exe` in the portable zip (untested until
   a release). Generated files should be checked in or generated in CI; `--check` is for CI.
-- Widgets in 0.1.0 (19): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
+- Widgets in 0.1.0 (20): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
-  Progress bar, Spinner, Separator, Spacer. `samples/controls.ron` uses most of them. Not yet seen
+  Progress bar, Spinner, Separator, Spacer, Custom. `samples/controls.ron` uses most of them. Not yet seen
   in the app by the owner.
 
 ## Open work

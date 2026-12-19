@@ -3,7 +3,7 @@
 //! Each writes the body of a closure that ends in the `Rect` it used, as the designer's
 //! renderer does.
 
-use angland_model::{Align, Flow, Node, Size, TextRole, Widget};
+use angland_model::{Align, Flow, Node, Size, TextRole, Widget, is_function_path};
 
 use crate::plan::{Plan, limits, number_literal};
 use crate::{Around, Out, dim, effective_align, fl, lit, margin, row_cross};
@@ -453,6 +453,21 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             out.line("let after = ui.next_widget_position();");
             out.line("// A gap has no widget to measure, so it is the ground the space covered.");
             out.line("Rect::from_two_pos(before, after).expand(3.0)");
+        }
+        Widget::Custom { function } => {
+            let function = function.trim();
+            if is_function_path(function) {
+                // The program's own code draws in a ui of the size asked for, and what it used is
+                // what was placed.
+                out.line(&format!(
+                    "let rect = ui.scope(|ui| {function}(ui, state)).response.rect;"
+                ));
+                out.line(
+                    "rect.union(Rect::from_min_size(rect.min, egui::vec2(w.unwrap_or(0.0), h.unwrap_or(0.0))))",
+                );
+            } else {
+                out.line("ui.label(\"(no function)\").rect");
+            }
         }
         _ => out.line("ui.label(\"?\").rect"),
     }

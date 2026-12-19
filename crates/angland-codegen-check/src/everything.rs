@@ -78,6 +78,7 @@ pub fn everything() -> angland_model::Document {
                 Widget::Button { action, .. } => *action = format!("go {i}"),
                 Widget::Label { role, .. } => *role = TextRole::Heading,
                 Widget::Hyperlink { url, .. } => *url = "https://example.com".into(),
+                Widget::Custom { function } => *function = "crate::draw_custom".into(),
                 _ => {}
             }
             if kind == Kind::Label || kind == Kind::Button {

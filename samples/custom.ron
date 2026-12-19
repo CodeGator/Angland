@@ -1,0 +1,71 @@
+// Places where the program's own code draws. Each Custom node names a function, called as
+// `function(ui, state)` in a space of the size the node was given. The function used here is in
+// crates/angland-codegen-check/src/lib.rs, where this sample is compiled.
+Document(
+    version: 1,
+    root: Node(
+        id: 1,
+        name: "Root",
+        widget: Vertical(spacing: 8.0),
+        layout: Layout(
+            width: Fill,
+            padding: Sides(left: 16.0, top: 16.0, right: 16.0, bottom: 16.0),
+        ),
+        children: [
+            Node(
+                id: 2,
+                name: "Heading",
+                widget: Label(text: "Custom widgets", role: Heading),
+            ),
+            Node(
+                id: 3,
+                name: "Note",
+                widget: Label(text: "The grey boxes are drawn by the program's own functions. The designer only shows where.", role: Small),
+            ),
+            Node(
+                id: 4,
+                name: "Points",
+                widget: Slider(binding: "points", min: 1.0, max: 200.0, value: 50.0, vertical: false),
+            ),
+            Node(
+                id: 5,
+                name: "Chart",
+                widget: Custom(function: "crate::my_chart"),
+                layout: Layout(
+                    width: Fill,
+                    height: Fixed(140.0),
+                ),
+            ),
+            Node(
+                id: 6,
+                name: "Row",
+                widget: Horizontal(spacing: None),
+                children: [
+                    Node(
+                        id: 7,
+                        name: "Left",
+                        widget: Custom(function: "crate::my_chart"),
+                        layout: Layout(
+                            width: Fixed(160.0),
+                            height: Fixed(60.0),
+                        ),
+                    ),
+                    Node(
+                        id: 8,
+                        name: "Right",
+                        widget: Custom(function: "crate::my_chart"),
+                        layout: Layout(
+                            width: Fixed(160.0),
+                            height: Fixed(60.0),
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 9,
+                name: "Unfinished",
+                widget: Custom(function: ""),
+            ),
+        ],
+    ),
+)

@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use angland_model::{
-    Document, Node, NodeId, NumberType, Widget, is_binding_path, is_type_path, is_variant_name,
+    Document, Node, NodeId, NumberType, Widget, is_binding_path, is_function_path, is_type_path,
+    is_variant_name,
 };
 
 use crate::names::{Unique, camel, snake};
@@ -319,6 +320,25 @@ impl Plan {
 
     /// The names of the actions and of the functions that draw each node.
     fn plan_names(&mut self, all: &[&Node]) {
+        // Custom nodes.
+        for n in all {
+            let Widget::Custom { function } = &n.widget else {
+                continue;
+            };
+            let function = function.trim();
+            if function.is_empty() {
+                self.warnings.push(format!(
+                    "The custom widget \"{}\" has no function, so it draws a note instead.",
+                    n.name
+                ));
+            } else if !is_function_path(function) {
+                self.warnings.push(format!(
+                    "The function \"{function}\" of the custom widget \"{}\" is not a path (such as crate::widgets::chart), so it draws a note instead.",
+                    n.name
+                ));
+            }
+        }
+
         // Actions.
         for n in all {
             let Widget::Button { action, .. } = &n.widget else {
