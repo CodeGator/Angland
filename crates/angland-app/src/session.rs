@@ -1,9 +1,62 @@
 //! The parts of the designer's state that go together, kept out of [`App`](crate::app::App) so
 //! that it holds the document and the views and not every flag besides.
 
+use std::ops::{Deref, DerefMut};
+
 use angland_model::{Document, History};
 
 use crate::app::{DropHint, Leave};
+
+/// A value that counts how many times it has been borrowed mutably.
+///
+/// Reading it through `&` costs nothing; anything that can change it has to go through
+/// [`DerefMut`], so the count moves whenever a change was *possible*. If it has not moved, the
+/// value is certainly as it was, and a slow comparison with a copy can be skipped. If it has, the
+/// value may still be the same (something took `&mut` and changed nothing), so the comparison is
+/// still how a change is told.
+///
+/// Not `Clone` on purpose: `tracked.clone()` then clones what is inside.
+pub(crate) struct Tracked<T> {
+    value: T,
+    revision: u64,
+}
+
+impl<T> Tracked<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self { value, revision: 0 }
+    }
+
+    /// How many times the value has been borrowed mutably (or replaced).
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+impl<T> Deref for Tracked<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<T> DerefMut for Tracked<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.revision += 1;
+        &mut self.value
+    }
+}
+
+impl<T: PartialEq> PartialEq for Tracked<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Tracked<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.value.fmt(f)
+    }
+}
 
 /// The editing history: what is needed to undo and redo.
 pub(crate) struct Edits {
@@ -13,6 +66,9 @@ pub(crate) struct Edits {
     /// The state before the edit now under way. It joins the history once the pointer is up and
     /// no text box has focus, so dragging a slider or typing a name is one step to undo.
     pub(crate) edit_base: Option<Document>,
+    /// The document's revision when it was last compared with `baseline`: while it is the same,
+    /// nothing can have changed the document, so the comparison is not made.
+    pub(crate) checked: u64,
 }
 
 impl Edits {
@@ -22,6 +78,7 @@ impl Edits {
             baseline: doc.clone(),
             history: History::new(),
             edit_base: None,
+            checked: 0,
         }
     }
 }
@@ -100,6 +157,17 @@ impl Title {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tracked_value_counts_only_the_borrows_that_could_change_it() {
+        let mut v = Tracked::new(vec![1]);
+        assert_eq!((v.len(), v.revision()), (1, 0), "reading is free");
+        v.push(2);
+        assert_eq!(v.revision(), 1);
+        *v = vec![];
+        assert_eq!(v.revision(), 2, "replacing counts too");
+        assert_eq!(v.clone(), Vec::<i32>::new(), "clone is the inside's");
+    }
 
     #[test]
     fn the_title_is_made_again_only_when_what_it_shows_changes() {

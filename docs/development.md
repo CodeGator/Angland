@@ -54,8 +54,9 @@ from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and
   preview don't touch the design. A clicked button's `action` lands in `State::fired`.
 - **Properties** (`Widget::props_mut`): each widget lists its editable properties as `Prop`s, and
   the inspector draws them; a new widget needs no inspector code, only its `props_mut` arm.
-- **Undo** (`app.rs`, `session.rs`): every frame compares the document with the last frame's
-  (`Edits::baseline`). A change starts an
+- **Undo** (`app.rs`, `session.rs`): a frame compares the document with the last frame's
+  (`Edits::baseline`), but only if something borrowed it mutably since (`Tracked`; the compare
+  still decides, as a borrow may change nothing). A change starts an
   edit (its "before" is kept); the edit joins the history when the pointer is up and no text box
   has focus. Undo and redo swap whole snapshots.
 - **Files** (`files.rs`): `rfd` async dialogs, run on a thread natively and as a task in the

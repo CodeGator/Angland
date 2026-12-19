@@ -5,7 +5,7 @@ use angland_runtime::State;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::files::{Event, Files};
-use crate::session::{DragState, Edits, FileState, Title};
+use crate::session::{DragState, Edits, FileState, Title, Tracked};
 
 /// What is being dragged: a new widget from the palette, or one already in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +83,7 @@ const PROBLEM_SECONDS: f64 = 10.0;
 
 /// The designer.
 pub struct App {
-    pub(crate) doc: Document,
+    pub(crate) doc: Tracked<Document>,
     /// The undo and redo history.
     edits: Edits,
     pub(crate) selected: Option<NodeId>,
@@ -104,6 +104,8 @@ pub struct App {
     /// The Rust made from the document, and the document it was made from.
     pub(crate) code: Option<(Document, std::sync::Arc<angland_codegen::Generated>)>,
     /// The Code view's highlighted text, and what it was laid out for.
+    /// The document's revision when `code` was last known to match it.
+    pub(crate) code_revision: u64,
     pub(crate) code_galley: Option<(CodeGalleyKey, std::sync::Arc<egui::Galley>)>,
     /// Where the document is kept, and whether that is up to date.
     pub(crate) source: FileState,
@@ -144,7 +146,7 @@ impl App {
         let doc = Document::new();
         Self {
             edits: Edits::new(&doc),
-            doc,
+            doc: Tracked::new(doc),
             selected: None,
             more: Vec::new(),
             dock: crate::dock::default_layout(),
@@ -155,6 +157,7 @@ impl App {
             preview_settings: crate::preview::Settings::default(),
             files: Files::new(),
             code: None,
+            code_revision: 0,
             code_galley: None,
             source: FileState::default(),
             status: "Drag a widget from the palette onto the canvas, or click one to add it."
@@ -183,7 +186,7 @@ impl App {
 
     fn load(&mut self, doc: Document) {
         self.edits.baseline = doc.clone();
-        self.doc = doc;
+        *self.doc = doc;
         self.edits.history.clear();
         self.edits.edit_base = None;
         self.select_only(None);
@@ -334,7 +337,7 @@ impl App {
                         .source
                         .saving
                         .take()
-                        .is_none_or(|saved| saved == self.doc);
+                        .is_none_or(|saved| saved == *self.doc);
                     self.status = format!("Saved {name}.");
                     if unchanged {
                         self.source.dirty = false;
@@ -653,7 +656,7 @@ impl App {
         self.flush_edit();
         if let Some(previous) = self.edits.history.undo(self.doc.clone()) {
             self.edits.baseline = previous.clone();
-            self.doc = previous;
+            *self.doc = previous;
             self.source.dirty = true;
         }
     }
@@ -662,7 +665,7 @@ impl App {
         self.flush_edit();
         if let Some(next) = self.edits.history.redo(self.doc.clone()) {
             self.edits.baseline = next.clone();
-            self.doc = next;
+            *self.doc = next;
             self.source.dirty = true;
         }
     }
@@ -676,7 +679,10 @@ impl App {
 
     /// Notices what the frame changed in the document, and files it in the history.
     fn track_changes(&mut self, ctx: &egui::Context) {
-        if self.doc != self.edits.baseline {
+        // Nothing borrowed the document mutably since the last look: nothing can have changed.
+        let possibly_changed = self.doc.revision() != self.edits.checked;
+        self.edits.checked = self.doc.revision();
+        if possibly_changed && *self.doc != self.edits.baseline {
             if self.edits.edit_base.is_none() {
                 self.edits.edit_base = Some(self.edits.baseline.clone());
             }
@@ -1185,7 +1191,7 @@ mod tests {
         assert!(app.doc.get(labels[0]).is_none() && app.doc.get(labels[1]).is_none());
         assert!(angland_model::is_clip(&cut));
         app.undo();
-        assert_eq!(app.doc, before);
+        assert_eq!(*app.doc, before);
     }
 
     /// An app whose document is a row holding two buttons.
@@ -1712,6 +1718,30 @@ mod tests {
         h.frame(&mut app, vec![]);
         assert_eq!(app.source.after_save, None);
         assert!(app.source.dirty && !app.doc.root.children.is_empty());
+    }
+
+    #[test]
+    fn the_document_is_compared_only_after_something_could_have_changed_it() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        assert!(!app.source.dirty);
+        let seen = app.edits.checked;
+        h.frame(&mut app, vec![]);
+        assert_eq!(
+            app.edits.checked, seen,
+            "nothing borrowed it, so nothing was looked at"
+        );
+        // A mutable borrow that changes nothing (the inspector's) is looked at, and is not a change.
+        let root = app.doc.root.id;
+        let _ = app.doc.get_mut(root);
+        h.frame(&mut app, vec![]);
+        assert!(app.edits.checked > seen);
+        assert!(!app.source.dirty, "same document, so not changed");
+        // A real change is found.
+        app.add_widget(Kind::Button);
+        h.frame(&mut app, vec![]);
+        assert!(app.source.dirty);
     }
 
     #[test]

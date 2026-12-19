@@ -12,9 +12,13 @@ impl App {
     ///
     /// Shared, not copied: it holds the fonts' bytes, and the Code view asks every frame.
     fn generated(&mut self) -> Arc<Generated> {
+        // The revision says when nothing could have changed the document; the comparison says
+        // whether something did (the inspector borrows it mutably whether or not it edits).
+        let revision = self.doc.revision();
         if let Some((doc, generated)) = &self.code
-            && *doc == self.doc
+            && (self.code_revision == revision || *doc == *self.doc)
         {
+            self.code_revision = revision;
             return Arc::clone(generated);
         }
         let generated = Arc::new(angland_codegen::generate(
@@ -22,6 +26,7 @@ impl App {
             angland_runtime::bundled_fonts(),
         ));
         self.code = Some((self.doc.clone(), Arc::clone(&generated)));
+        self.code_revision = revision;
         self.code_galley = None;
         generated
     }

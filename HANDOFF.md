@@ -111,8 +111,10 @@ quotes; git has those.
   lands after more edits leaves it dirty (`App` groups its state: `edits`, `source`, `drag` in `session.rs`; `doc` stays on it). Failures go through `App::problem` (red in the status bar until
   dismissed or 10 s). The renderer's pictures and bindings are cached per document (`render/derived.rs`),
   picture URIs carry a hash and gone ones are forgotten. The Code view shares `Arc<Generated>` and caches
-  its highlighted galley. Left alone on purpose: the per-frame `doc != edits.baseline` compare (47 µs at 2,000
-  widgets). Untested: very deep nesting in a file, fuzzed fonts, escaping of odd text in generated code.
+  its highlighted galley. `App::doc` is a `Tracked<Document>` (`session.rs`): any `&mut` borrow bumps a revision, and the
+  per-frame compare with `edits.baseline` (and the Code view's) runs only if it moved. Any `&mut` counts,
+  even one that changes nothing (the inspector's), so the saving is only when nothing is selected.
+  Assign with `*self.doc = x`. Untested: very deep nesting in a file, fuzzed fonts, escaping of odd text in generated code.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
