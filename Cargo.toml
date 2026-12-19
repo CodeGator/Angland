@@ -3,12 +3,15 @@ resolver = "3"
 members = [
     "crates/angland-model",
     "crates/angland-runtime",
+    "crates/angland-codegen",
+    "crates/angland-codegen-check",
     "crates/angland-app",
     "xtask",
 ]
 default-members = [
     "crates/angland-model",
     "crates/angland-runtime",
+    "crates/angland-codegen",
     "crates/angland-app",
 ]
 
@@ -22,6 +25,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 angland-model = { path = "crates/angland-model" }
 angland-runtime = { path = "crates/angland-runtime" }
+angland-codegen = { path = "crates/angland-codegen" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.11"
 thiserror = "2"

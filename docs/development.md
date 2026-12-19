@@ -8,6 +8,13 @@ angland-model      Document { root: Node { id, name, widget, children } }, Histo
 angland-runtime    show(ui, &Document, &mut State, Options) -> draws it; State remembers values,
       ^            fired actions and where each widget was drawn; design::drop_spot works out
       |            where a dropped widget would go
+angland-codegen    generate(&Document, bundled fonts) -> Generated { code, fonts, warnings }: the
+      |            same drawing written out as Rust that needs only egui (plan.rs names things,
+      |            widgets.rs writes each widget, support.rs.txt is the helper code every file
+      |            carries, theme.rs writes apply_theme)
+angland-codegen-check   (tests only) build.rs generates Rust for samples/ and a document of
+      |            every widget into OUT_DIR, so building it compiles the output; parity.rs
+      |            checks it uses the same room as `angland_runtime::show`
 angland-app        the editor: App holds the document, history, selection and mode
 ```
 
@@ -18,7 +25,8 @@ and a program loading a saved file all go through `show`.
 ## Layout
 
 `Node::layout` (`angland-model/src/layout.rs`) holds how a node is sized and placed: `width` and
-`height` (`Size`), `align`, `margin` and `padding`. It is separate from the widget, so every kind
+`height` (`Size`), `align`, `content` (`along`/`across` for rows, columns and groups), `margin` and
+`padding`. It is separate from the widget, so every kind
 has it. The runtime applies it in wrappers around each node (`render::node`): margin, then
 alignment, then size, then the widget or the layout itself. A file saves only the fields that differ
 from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and can't do.
@@ -47,7 +55,12 @@ from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and
    keeps a value, and `flow` if it is a layout (row, column or grid: it decides how drops work).
 2. How it is drawn: `crates/angland-runtime/src/render.rs` (`leaf` or `container`). Drops into a
    new kind of flow need a rule in `design.rs` (`drop_spot` and `spot_for`).
-3. A test (the model's file round trip is the pattern), and a line in the sample if it's worth it.
+3. The same drawing as generated code: `crates/angland-codegen/src/widgets.rs` (`body` or
+   `lay_out`), and a value it keeps in `plan.rs` (`value_of`). Anything the renderer does around a
+   widget (margin, alignment, size, style) lives twice: in `render.rs` and in
+   `angland-codegen/src/support.rs.txt`; change both. `cargo test -p angland-codegen-check`
+   compiles the output and compares it with the designer, so a mismatch fails there.
+4. A test (the model's file round trip is the pattern), and a line in the sample if it's worth it.
 
 ## Checks
 

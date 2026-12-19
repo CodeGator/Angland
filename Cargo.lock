@@ -189,6 +189,7 @@ dependencies = [
 name = "angland-app"
 version = "0.1.0"
 dependencies = [
+ "angland-codegen",
  "angland-model",
  "angland-runtime",
  "eframe",
@@ -198,6 +199,23 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "angland-codegen"
+version = "0.1.0"
+dependencies = [
+ "angland-model",
+]
+
+[[package]]
+name = "angland-codegen-check"
+version = "0.1.0"
+dependencies = [
+ "angland-codegen",
+ "angland-model",
+ "angland-runtime",
+ "egui",
 ]
 
 [[package]]

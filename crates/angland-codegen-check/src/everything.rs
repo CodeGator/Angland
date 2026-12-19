@@ -1,0 +1,153 @@
+//! A document with one of every widget, shared by the build script and the tests.
+
+#![allow(missing_docs, unreachable_pub)]
+
+/// One of every widget, in layouts of every kind, with styles, a theme and an imported font.
+pub fn everything() -> angland_model::Document {
+    use angland_model::{Align, Border, Document, Kind, Rgb, Size, TextRole, Widget};
+
+    let mut doc = Document::new();
+    doc.theme.base = angland_model::Base::Light;
+    doc.theme.accent = Rgb::new(200, 60, 90);
+    doc.theme.background = Some(Rgb::new(245, 245, 235));
+    doc.theme.text_color = Some(Rgb::new(30, 30, 40));
+    doc.theme.rounding = 10.0;
+    doc.theme.item_spacing = 6.0;
+    doc.theme.text.heading = 30.0;
+    doc.theme.text_font = "JetBrains Mono".into();
+    doc.theme.code_font = "Inter".into();
+
+    let root = doc.root.id;
+    let layouts = [
+        Kind::Vertical,
+        Kind::Horizontal,
+        Kind::Grid,
+        Kind::Group,
+        Kind::Collapsing,
+        Kind::ScrollArea,
+    ];
+    for (i, layout) in layouts.into_iter().enumerate() {
+        let mut container = doc.create(layout);
+        // Content placement, in every direction the layouts that take it can use.
+        match layout {
+            Kind::Horizontal => {
+                container.layout.width = Size::Fixed(1500.0);
+                container.layout.content.along = Align::Center;
+                container.layout.content.across = Align::End;
+            }
+            Kind::Vertical => {
+                container.layout.height = Size::Fixed(900.0);
+                container.layout.content.along = Align::Center;
+                container.layout.content.across = Align::Center;
+            }
+            _ => {}
+        }
+        if layout == Kind::Group {
+            container.layout.content.along = Align::End;
+            container.layout.content.across = Align::Center;
+            container.layout.height = Size::Fixed(900.0);
+            container.layout.align = Align::Center;
+            container.layout.margin.left = 8.0;
+            container.layout.padding.top = 4.0;
+            container.layout.width = Size::Fixed(300.0);
+        }
+        if layout == Kind::ScrollArea {
+            container.layout.height = Size::Fixed(80.0);
+        }
+        if layout == Kind::Collapsing {
+            container.style.fill = Some(Rgb::new(250, 230, 230));
+            container.style.border = Some(Border {
+                color: Rgb::new(200, 60, 90),
+                width: 2.0,
+            });
+        }
+        let cid = container.id;
+        doc.insert(root, i, container).unwrap();
+        for (at, kind) in Kind::ALL
+            .into_iter()
+            .filter(|k| !k.is_container())
+            .enumerate()
+        {
+            let mut node = doc.create(kind);
+            // Bindings, actions and values of every kind, some shared between widgets.
+            match &mut node.widget {
+                Widget::TextEdit { binding, .. } => *binding = "user name".into(),
+                Widget::Slider { binding, .. } | Widget::DragValue { binding, .. } => {
+                    *binding = "amount".into();
+                }
+                Widget::Button { action, .. } => *action = format!("go {i}"),
+                Widget::Label { role, .. } => *role = TextRole::Heading,
+                Widget::Hyperlink { url, .. } => *url = "https://example.com".into(),
+                _ => {}
+            }
+            if kind == Kind::Label || kind == Kind::Button {
+                node.style.text_color = Some(Rgb::new(10, 100, 10));
+                node.style.text_size = Some(18.0);
+                node.style.rounding = Some(2.0);
+                node.style.fill = Some(Rgb::new(220, 240, 220));
+                node.style.border = Some(Border {
+                    color: Rgb::new(0, 90, 0),
+                    width: 1.5,
+                });
+            }
+            if kind == Kind::TextEdit {
+                node.layout.width = Size::Fill;
+            }
+            if kind == Kind::Slider {
+                node.layout.width = Size::Fixed(200.0);
+                node.layout.align = Align::End;
+            }
+            doc.insert(cid, at, node).unwrap();
+        }
+    }
+    // Text and names that would break code written carelessly.
+    let at = doc.root.children.len();
+    let mut nasty = doc.create(Kind::Label);
+    nasty.name = "fn".into();
+    nasty.widget = Widget::Label {
+        text: "He said \"hi\"\n\\ {} {:?} \u{0} \u{1F600} \r\t // /* '".into(),
+        role: TextRole::Body,
+    };
+    doc.insert(root, at, nasty).unwrap();
+    let mut keyword = doc.create(Kind::TextEdit);
+    keyword.name = "self".into();
+    keyword.widget = Widget::TextEdit {
+        binding: "type".into(),
+        hint: "\"quoted\" hint".into(),
+        multiline: true,
+    };
+    doc.insert(root, at + 1, keyword).unwrap();
+    // The same binding for two widgets, and some names that repeat.
+    for (i, text) in ["A", "B"].into_iter().enumerate() {
+        let mut check = doc.create(Kind::Checkbox);
+        check.widget = Widget::Checkbox {
+            text: text.into(),
+            binding: "user name".into(),
+        };
+        doc.insert(root, at + 2 + i, check).unwrap();
+    }
+    for (i, action) in ["!!!", "go 0", "", "Go0"].into_iter().enumerate() {
+        let mut button = doc.create(Kind::Button);
+        button.name = "same name".into();
+        button.widget = Widget::Button {
+            text: "Go".into(),
+            action: action.into(),
+        };
+        doc.insert(root, at + 4 + i, button).unwrap();
+    }
+    doc
+}
+
+/// The smallest document, in egui's own fonts and the dark base, which takes other paths than
+/// the one above.
+pub fn plain() -> angland_model::Document {
+    let mut doc = angland_model::Document::new();
+    doc.theme.text_font = angland_model::DEFAULT_FONT.into();
+    doc.theme.code_font = angland_model::DEFAULT_FONT.into();
+    let root = doc.root.id;
+    let label = doc.create(angland_model::Kind::Label);
+    doc.insert(root, 0, label).unwrap();
+    let button = doc.create(angland_model::Kind::Button);
+    doc.insert(root, 1, button).unwrap();
+    doc
+}

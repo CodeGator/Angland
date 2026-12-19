@@ -1,0 +1,166 @@
+//! The generated code draws what the designer draws.
+
+#[path = "../src/everything.rs"]
+mod everything;
+
+use angland_codegen_check::{Drawn, NAMES, label_of, run};
+use angland_model::Document;
+use angland_runtime::{Options, State, show};
+use egui::{Context, Pos2, RawInput, Rect, Vec2};
+
+const SCREEN: Vec2 = Vec2::new(900.0, 700.0);
+const FRAMES: usize = 8;
+
+fn document(name: &str) -> Document {
+    match name {
+        "everything" => return everything::everything(),
+        "plain" => return everything::plain(),
+        _ => {}
+    }
+    let file = name.replace('_', "-");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+    for candidate in [name, file.as_str()] {
+        let path = dir.join(format!("{candidate}.ron"));
+        if let Ok(text) = std::fs::read_to_string(path) {
+            return Document::from_ron(&text).expect("a sample");
+        }
+    }
+    unreachable!("{name} is not a sample")
+}
+
+/// What the designer's own drawing paints for `doc`, and how much room it uses.
+fn designer(doc: &Document) -> Drawn {
+    let ctx = Context::default();
+    let mut state = State::default();
+    let mut used = Vec2::ZERO;
+    let mut found = Vec::new();
+    for _ in 0..FRAMES {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show(ui, doc, &mut state, Options::default());
+            used = ui.min_rect().size();
+        });
+        output.textures_delta.clear();
+        found.clear();
+        for clipped in &output.shapes {
+            flatten(&clipped.shape, &mut found);
+        }
+    }
+    // The designer paints the ground first, across the whole screen; generated code leaves that
+    // to the panel it is drawn in.
+    if found
+        .first()
+        .is_some_and(|(r, _)| r.width() >= SCREEN.x - 1.0 && r.height() >= SCREEN.y - 1.0)
+    {
+        found.remove(0);
+    }
+    let (paints, labels) = found.into_iter().unzip();
+    Drawn {
+        used,
+        paints,
+        labels,
+    }
+}
+
+fn flatten(shape: &egui::Shape, out: &mut Vec<(Rect, String)>) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| flatten(s, out)),
+        egui::Shape::Noop => {}
+        other => {
+            // A shape with nothing to show has no bounds to compare.
+            let bounds = other.visual_bounding_rect();
+            if bounds.is_finite() {
+                out.push((bounds, label_of(other)));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_sample_was_generated_and_compiled() {
+    for want in [
+        "controls",
+        "form",
+        "sign_in",
+        "bindings",
+        "everything",
+        "plain",
+    ] {
+        assert!(NAMES.contains(&want), "{want} in {NAMES:?}");
+    }
+}
+
+#[test]
+fn the_generated_code_draws_what_the_designer_does() {
+    for name in NAMES {
+        let doc = document(name);
+        let want = designer(&doc);
+        let got = run(name, &Context::default(), SCREEN, FRAMES);
+        assert!(
+            (want.used - got.used).abs().max_elem() < 1.5,
+            "{name}: the designer used {:?}, the generated code {:?}",
+            want.used,
+            got.used
+        );
+        assert_eq!(
+            want.paints.len(),
+            got.paints.len(),
+            "{name}: the number of things painted"
+        );
+        for (i, (a, b)) in want.paints.iter().zip(&got.paints).enumerate() {
+            let off = (a.min - b.min)
+                .abs()
+                .max_elem()
+                .max((a.max - b.max).abs().max_elem());
+            assert!(
+                off < 1.5,
+                "{name}: painted thing {i} is at {a:?} in the designer and {b:?} generated"
+            );
+        }
+    }
+}
+
+/// The scenario in `samples/bindings.ron`, written the way a program would use it. If the names
+/// or types the generator gives change, this stops compiling.
+#[test]
+fn a_program_can_use_the_bindings_of_the_bindings_sample() {
+    use angland_codegen_check::bindings::{Action, State};
+
+    let mut state = State::default();
+    assert_eq!(state.user_name, "");
+    assert!(!state.remember);
+    assert_eq!(state.volume, 60.0);
+    assert_eq!(state.language, 0);
+
+    // A program sets a value, and the widgets draw it; a click comes back as an action.
+    state.user_name = "ada".into();
+    state.language = 2;
+    let ctx = Context::default();
+    let _ = run("bindings", &ctx, SCREEN, 3);
+    let action = Action::SignIn;
+    assert_eq!(action, Action::SignIn);
+}
+
+#[test]
+#[ignore = "a debugging aid"]
+fn show_the_differences() {
+    let name = std::env::var("PARITY_NAME").unwrap_or_else(|_| "alignment".into());
+    let want = designer(&document(&name));
+    let got = run(&name, &Context::default(), SCREEN, FRAMES);
+    println!("{} vs {} paints", want.paints.len(), got.paints.len());
+    for (i, (a, b)) in want.paints.iter().zip(&got.paints).enumerate() {
+        let off = (a.min - b.min)
+            .abs()
+            .max_elem()
+            .max((a.max - b.max).abs().max_elem());
+        if off >= 1.5 {
+            println!(
+                "{i}: {} / {}: designer {a:?} generated {b:?}",
+                want.labels[i], got.labels[i]
+            );
+        }
+    }
+}

@@ -37,6 +37,14 @@ quotes; git has those.
   buttons/inputs/sliders/combo/progress take them as body colors; Label etc. have none, inspector
   says so). Text size scales every text kind in proportion. No bold or italic (egui has no bold
   without a bold font file). Not yet seen in the app by the owner; `samples/form.ron` uses theme and style.
+- **Rust code generation is in** (owner's choices): one `ui.rs` needing only egui 0.36, with `State`
+  (a field per binding, or per widget name), `Action` (a variant per button action), `apply_theme(ctx)`
+  (call every frame; fonts take a frame to arrive) and `show(ui, &mut State) -> Vec<Action>`,
+  plus the used fonts as files in `fonts/`. App: Code view, File → Export Rust (a folder; in the
+  browser a zip), Copy as Rust. Export refuses to overwrite a `ui.rs` without the Angland header.
+  The renderer's wrappers are written twice (render.rs and codegen `support.rs.txt`): keep them in
+  step; `angland-codegen-check` compiles every sample and compares used room with the designer.
+  Not checked: clicks, per-widget rects, the browser zip download by hand. Not yet seen by owner.
 - Widgets in 0.1.0 (19): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
   Progress bar, Spinner, Separator, Spacer. `samples/controls.ron` uses most of them. Not yet seen
@@ -44,7 +52,6 @@ quotes; git has those.
 
 ## Open work
 
-- Rust code generation (a second backend over the same model; its own crate when it starts).
 - The unsaved-changes question covers New, Open and the window's close button (`Leave` in
   `app.rs`; Save waits for the save, then goes on). Not in the browser: closing the tab is unguarded
   (would need a `beforeunload` handler). Not yet seen by the owner.
@@ -55,7 +62,8 @@ quotes; git has those.
 
 - **Layout:** virtual workspace under `crates/` (as Dunbrec) plus `xtask`. Crates:
   `angland-model` (tree, RON, undo; no egui), `angland-runtime` (draws a document, finds drop
-  places), `angland-app` (the designer; native and browser).
+  places), `angland-codegen` (document to Rust), `angland-codegen-check` (tests only),
+  `angland-app` (the designer; native and browser).
 - **Licence:** GPL-3.0-or-later for everything, by the owner's choice. (Offered and not chosen:
   a permissive licence for the model and runtime crates.)
 - **egui/eframe 0.36**, edition 2024, Rust 1.100.1 pinned in CI.
@@ -76,8 +84,13 @@ quotes; git has those.
   grid; height Fill only means something in a parent of known height. Align (centre, right) goes by
   the widget's width on the frame before (egui can't measure first), so a widget moves on its second
   frame, and it only shows when the parent is wider than the widget: the top layout fills the window
-  for that reason. egui can't align each widget separately inside a row, so Align is for vertical
-  parents only. Two Fill widgets in one row: the first takes all.
+  for that reason. Rows, columns and groups also have `content`: *along* (where the children sit as
+  a group; needs the layout Fixed or Fill along its length) and *across* (the default Align of each
+  child; a child's own Align beats it). In a row, Auto across is egui's own (top, not middle: middle
+  must be set); any child with an Align makes the row lay out from the top and move children by the
+  remembered row height. Grid, Collapsing and ScrollArea ignore both; older Angland ignores
+  `content`. The rule lives twice (`render.rs`, codegen `support.rs.txt`); parity compares every
+  painted position. Two Fill widgets in one row: the first takes all.
 - The canvas draws real sizes. A layout is a drop target across its parent's whole width (or height,
   in a row), worked out in `design::drop_area`, not drawn bigger: don't pad layouts to make them
   easier to hit.

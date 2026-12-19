@@ -23,6 +23,8 @@ pub(crate) enum Event {
     },
     /// A font file was picked and read.
     FontOpened { file_name: String, bytes: Vec<u8> },
+    /// The Rust code and its fonts were written to a folder.
+    Exported { folder: String, files: usize },
     /// The user closed the save dialog without saving.
     SaveCancelled,
     /// Something went wrong; the text says what, for the user.
@@ -124,6 +126,55 @@ impl Files {
         });
     }
 
+    /// Asks for a folder and writes the generated code and its fonts into it. Native only.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn export_folder(&self, ctx: &egui::Context, generated: angland_codegen::Generated) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(folder) = rfd::AsyncFileDialog::new()
+                .set_title("Choose the folder for ui.rs and its fonts")
+                .pick_folder()
+                .await
+            else {
+                return;
+            };
+            let dir = folder.path().to_owned();
+            let event = match write_export(&dir, &generated) {
+                Ok(files) => Event::Exported {
+                    folder: dir.display().to_string(),
+                    files,
+                },
+                Err(message) => Event::Failed(message),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Hands the user a file to keep. In the browser that is a download.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn download(&self, ctx: &egui::Context, name: &str, bytes: Vec<u8>) {
+        let (tx, ctx, name) = (self.tx.clone(), ctx.clone(), name.to_owned());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_file_name(name)
+                .save_file()
+                .await
+            else {
+                return;
+            };
+            let event = match file.write(&bytes).await {
+                Ok(()) => Event::Exported {
+                    folder: file.file_name(),
+                    files: 1,
+                },
+                Err(e) => Event::Failed(format!("could not save {}: {e}", file.file_name())),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
+    }
+
     /// Writes to a path already known, without asking. Native only: a browser has no paths.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn save_to(&self, path: &std::path::Path, text: &str) {
@@ -138,6 +189,37 @@ impl Files {
         };
         let _ = self.tx.send(event);
     }
+}
+
+/// Writes the code as `ui.rs` and the fonts under `fonts/`, and says how many files that was.
+///
+/// A `ui.rs` that Angland did not make is left alone: it may be someone's own.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_export(
+    dir: &std::path::Path,
+    generated: &angland_codegen::Generated,
+) -> Result<usize, String> {
+    let code_path = dir.join("ui.rs");
+    if let Ok(existing) = std::fs::read_to_string(&code_path)
+        && !existing.starts_with(angland_codegen::MARK)
+    {
+        return Err(format!(
+            "{} already exists and was not made by Angland, so it was not replaced. Choose another folder.",
+            code_path.display()
+        ));
+    }
+    let fail = |path: &std::path::Path, e: std::io::Error| {
+        format!("could not write {}: {e}", path.display())
+    };
+    std::fs::write(&code_path, &generated.code).map_err(|e| fail(&code_path, e))?;
+    for font in &generated.fonts {
+        let path = dir.join(&font.path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| fail(parent, e))?;
+        }
+        std::fs::write(&path, &font.data).map_err(|e| fail(&path, e))?;
+    }
+    Ok(1 + generated.fonts.len())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -158,4 +240,62 @@ fn spawn(future: impl Future<Output = ()> + Send + 'static) {
 #[cfg(target_arch = "wasm32")]
 fn spawn(future: impl Future<Output = ()> + 'static) {
     wasm_bindgen_futures::spawn_local(future);
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("angland-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn generated() -> angland_codegen::Generated {
+        angland_codegen::Generated {
+            code: format!("{}\n// code\n", angland_codegen::MARK),
+            fonts: vec![angland_codegen::FontFile {
+                path: "fonts/a.ttf".into(),
+                data: vec![0, 1, 0, 0],
+            }],
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_export_writes_the_code_and_its_fonts_and_can_be_repeated() {
+        let dir = temp("export");
+        assert_eq!(write_export(&dir, &generated()), Ok(2));
+        assert!(
+            std::fs::read_to_string(dir.join("ui.rs"))
+                .unwrap()
+                .contains("// code")
+        );
+        assert_eq!(
+            std::fs::read(dir.join("fonts/a.ttf")).unwrap(),
+            [0, 1, 0, 0]
+        );
+        // Again over its own file.
+        assert_eq!(write_export(&dir, &generated()), Ok(2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_ui_rs_that_is_not_ours_is_left_alone() {
+        let dir = temp("theirs");
+        std::fs::write(dir.join("ui.rs"), "// my own code\n").unwrap();
+        let err = write_export(&dir, &generated()).unwrap_err();
+        assert!(err.contains("not made by Angland"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("ui.rs")).unwrap(),
+            "// my own code\n"
+        );
+        assert!(
+            !dir.join("fonts").exists(),
+            "nothing else was written either"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

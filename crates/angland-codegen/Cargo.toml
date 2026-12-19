@@ -1,0 +1,13 @@
+[package]
+name = "angland-codegen"
+description = "Turns an Angland document into Rust code that draws it with egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+angland-model.workspace = true

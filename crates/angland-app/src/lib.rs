@@ -5,10 +5,14 @@
 
 mod app;
 mod canvas;
+mod code_ui;
 mod files;
+mod highlight;
 mod inspector;
 mod palette;
 mod theme_ui;
 mod tree;
+#[cfg(any(target_arch = "wasm32", test))]
+mod zip;
 
 pub use app::App;

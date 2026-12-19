@@ -1,0 +1,121 @@
+Document(
+    version: 1,
+    root: Node(
+        id: 0,
+        name: "Root",
+        widget: Vertical(
+            spacing: Some(8.0),
+        ),
+        layout: Layout(
+            width: Fill,
+            padding: Sides(
+                left: 16.0,
+                top: 16.0,
+                right: 16.0,
+                bottom: 16.0,
+            ),
+        ),
+        children: [
+            Node(
+                id: 1,
+                name: "Title",
+                widget: Label(
+                    text: "Sign in",
+                    role: Heading,
+                ),
+            ),
+            Node(
+                id: 2,
+                name: "User name label",
+                widget: Label(
+                    text: "User name",
+                    role: Body,
+                ),
+            ),
+            Node(
+                id: 3,
+                name: "User name box",
+                widget: TextEdit(
+                    binding: "user name",
+                    hint: "Who are you?",
+                    multiline: false,
+                ),
+                layout: Layout(
+                    width: Fill,
+                ),
+            ),
+            Node(
+                id: 4,
+                name: "Remember me",
+                widget: Checkbox(
+                    text: "Remember me",
+                    binding: "remember",
+                ),
+            ),
+            Node(
+                id: 5,
+                name: "Volume label",
+                widget: Label(
+                    text: "Volume",
+                    role: Body,
+                ),
+            ),
+            Node(
+                id: 6,
+                name: "Volume slider",
+                widget: Slider(
+                    binding: "volume",
+                    min: 0.0,
+                    max: 100.0,
+                    value: 60.0,
+                    vertical: false,
+                ),
+                layout: Layout(
+                    width: Fill,
+                ),
+            ),
+            Node(
+                id: 7,
+                name: "Language label",
+                widget: Label(
+                    text: "Language",
+                    role: Body,
+                ),
+            ),
+            Node(
+                id: 8,
+                name: "Language",
+                widget: ComboBox(
+                    binding: "language",
+                    options: [
+                        "English",
+                        "Deutsch",
+                        "Français",
+                    ],
+                    selected: 0,
+                ),
+            ),
+            Node(
+                id: 9,
+                name: "Sign in button",
+                widget: Button(
+                    text: "Sign in",
+                    action: "sign_in",
+                ),
+                layout: Layout(
+                    align: Center,
+                    margin: Sides(
+                        left: 0.0,
+                        top: 8.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                    ),
+                ),
+                style: Style(
+                    text_color: Some("#ffffff"),
+                    fill: Some("#2f6fd6"),
+                ),
+            ),
+        ],
+    ),
+)

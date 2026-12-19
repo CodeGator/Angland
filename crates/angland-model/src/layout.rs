@@ -82,6 +82,42 @@ impl Align {
             Align::End => "Right",
         }
     }
+
+    /// The name shown to the user for a direction: left, centre and right along the horizontal,
+    /// top, middle and bottom along the vertical.
+    #[must_use]
+    pub fn name_on(self, horizontal: bool) -> &'static str {
+        match (self, horizontal) {
+            (Align::Start, false) => "Top",
+            (Align::Center, false) => "Middle",
+            (Align::End, false) => "Bottom",
+            _ => self.name(),
+        }
+    }
+}
+
+/// How a layout places what is inside it.
+///
+/// Both use [`Align`]: `Auto` and `Start` are the beginning of the direction (left, top), `Center`
+/// the middle and `End` the far side (right, bottom).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Content {
+    /// The way the layout runs (across a row, down a column): where the children sit as a group.
+    /// It needs room to show: the layout must be Fixed or Fill along that direction.
+    #[serde(default, skip_serializing_if = "Align::is_auto")]
+    pub along: Align,
+    /// The other way: where each child sits, unless it has an Align of its own. Auto is egui's own
+    /// way: the left in a column, the top in a row.
+    #[serde(default, skip_serializing_if = "Align::is_auto")]
+    pub across: Align,
+}
+
+impl Content {
+    /// Whether nothing is set, which isn't worth writing to a file.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A distance on each side, in points.
@@ -128,7 +164,8 @@ pub struct Layout {
     /// Down.
     #[serde(default, skip_serializing_if = "Size::is_natural")]
     pub height: Size,
-    /// Where it sits across a vertical parent.
+    /// Where it sits across its parent (left, middle, right in a column; top, middle, bottom in a
+    /// row). Auto follows the parent's `content.across`.
     #[serde(default, skip_serializing_if = "Align::is_auto")]
     pub align: Align,
     /// Space outside the widget.
@@ -137,6 +174,9 @@ pub struct Layout {
     /// Space between a layout's edge and what is inside it. Only layouts use it.
     #[serde(default, skip_serializing_if = "Sides::is_zero")]
     pub padding: Sides,
+    /// Where a layout puts what is inside it. Only rows, columns and groups use it.
+    #[serde(default, skip_serializing_if = "Content::is_default")]
+    pub content: Content,
 }
 
 impl Layout {
@@ -190,6 +230,19 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_alignment_is_written_only_when_set() {
+        assert!(Content::default().is_default());
+        let mut l = Layout::default();
+        l.content.along = Align::Center;
+        assert!(!l.is_default());
+        let text = ron::to_string(&l).unwrap();
+        assert!(text.contains("along"), "{text}");
+        assert!(!text.contains("across"), "{text}");
+        let back: Layout = ron::from_str(&text).unwrap();
+        assert_eq!(back, l);
+    }
 
     #[test]
     fn the_starting_layout_is_default() {

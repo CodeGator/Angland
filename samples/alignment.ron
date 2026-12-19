@@ -1,0 +1,214 @@
+// Alignment: a row or column places its children as a group (Along) and across itself (Across);
+// a widget can say otherwise with its own Align. Along needs the layout to be Fixed or Fill.
+Document(
+    version: 1,
+    root: Node(
+        id: 1,
+        name: "Root",
+        widget: Vertical(spacing: 12.0),
+        layout: Layout(
+            width: Fill,
+            padding: Sides(left: 16.0, top: 16.0, right: 16.0, bottom: 16.0),
+        ),
+        children: [
+            Node(
+                id: 2,
+                name: "Heading",
+                widget: Label(text: "Alignment", role: Heading),
+            ),
+            Node(
+                id: 3,
+                name: "Note",
+                widget: Label(text: "A button bar, centred as a group: the row is Fill wide and sets Along to Center.", role: Small),
+            ),
+            Node(
+                id: 4,
+                name: "Button bar",
+                widget: Horizontal(spacing: None),
+                layout: Layout(
+                    width: Fill,
+                    content: Content(along: Center),
+                ),
+                children: [
+                    Node(
+                        id: 5,
+                        name: "Cancel",
+                        widget: Button(text: "Cancel", action: "cancel"),
+                    ),
+                    Node(
+                        id: 6,
+                        name: "Save",
+                        widget: Button(text: "Save", action: "save"),
+                    ),
+                    Node(
+                        id: 7,
+                        name: "Apply",
+                        widget: Button(text: "Apply", action: "apply"),
+                    ),
+                ],
+            ),
+            Node(
+                id: 8,
+                name: "Note",
+                widget: Label(text: "A toolbar against the right: Along is End.", role: Small),
+            ),
+            Node(
+                id: 9,
+                name: "Toolbar",
+                widget: Horizontal(spacing: None),
+                layout: Layout(
+                    width: Fill,
+                    content: Content(along: End),
+                ),
+                children: [
+                    Node(
+                        id: 10,
+                        name: "Help",
+                        widget: Button(text: "Help", action: "help"),
+                    ),
+                    Node(
+                        id: 11,
+                        name: "Close",
+                        widget: Button(text: "Close", action: "close"),
+                    ),
+                ],
+            ),
+            Node(
+                id: 12,
+                name: "Note",
+                widget: Label(text: "Items of different heights in a row: Across is Top, Middle and Bottom.", role: Small),
+            ),
+            Node(
+                id: 13,
+                name: "Row top",
+                widget: Horizontal(spacing: None),
+                layout: Layout(
+                    content: Content(across: Start),
+                ),
+                children: [
+                    Node(
+                        id: 14,
+                        name: "Top label",
+                        widget: Label(text: "Top"),
+                    ),
+                    Node(
+                        id: 15,
+                        name: "Tall 1",
+                        widget: Button(text: "Tall", action: ""),
+                        layout: Layout(
+                            height: Fixed(56.0),
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 16,
+                name: "Row middle",
+                widget: Horizontal(spacing: None),
+                layout: Layout(
+                    content: Content(across: Center),
+                ),
+                children: [
+                    Node(
+                        id: 17,
+                        name: "Middle label",
+                        widget: Label(text: "Middle"),
+                    ),
+                    Node(
+                        id: 18,
+                        name: "Tall 2",
+                        widget: Button(text: "Tall", action: ""),
+                        layout: Layout(
+                            height: Fixed(56.0),
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 19,
+                name: "Row bottom",
+                widget: Horizontal(spacing: None),
+                layout: Layout(
+                    content: Content(across: End),
+                ),
+                children: [
+                    Node(
+                        id: 20,
+                        name: "Bottom label",
+                        widget: Label(text: "Bottom"),
+                    ),
+                    Node(
+                        id: 21,
+                        name: "Tall 3",
+                        widget: Button(text: "Tall", action: ""),
+                        layout: Layout(
+                            height: Fixed(56.0),
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 22,
+                name: "Note",
+                widget: Label(text: "A card whose contents are centred both ways.", role: Small),
+            ),
+            Node(
+                id: 23,
+                name: "Card",
+                widget: Group(spacing: None),
+                layout: Layout(
+                    align: Center,
+                    width: Fixed(360.0),
+                    height: Fixed(120.0),
+                    content: Content(along: Center, across: Center),
+                ),
+                children: [
+                    Node(
+                        id: 24,
+                        name: "Welcome",
+                        widget: Label(text: "Welcome", role: Heading),
+                    ),
+                    Node(
+                        id: 25,
+                        name: "Get started",
+                        widget: Button(text: "Get started", action: "start"),
+                    ),
+                ],
+            ),
+            Node(
+                id: 26,
+                name: "Note",
+                widget: Label(text: "A column that centres its children, with one that has an Align of its own.", role: Small),
+            ),
+            Node(
+                id: 27,
+                name: "Column",
+                widget: Vertical(spacing: None),
+                layout: Layout(
+                    width: Fill,
+                    content: Content(across: Center),
+                ),
+                children: [
+                    Node(
+                        id: 28,
+                        name: "Centred",
+                        widget: Label(text: "Centred by its layout"),
+                    ),
+                    Node(
+                        id: 29,
+                        name: "Right",
+                        widget: Label(text: "Right, by its own Align"),
+                        layout: Layout(
+                            align: End,
+                        ),
+                    ),
+                    Node(
+                        id: 30,
+                        name: "Also centred",
+                        widget: Button(text: "Also centred", action: ""),
+                    ),
+                ],
+            ),
+        ],
+    ),
+)

@@ -1,0 +1,419 @@
+//! The code for what is inside a node's wrappers: a widget, or a layout and its children.
+//!
+//! Each writes the body of a closure that ends in the `Rect` it used, as the designer's
+//! renderer does.
+
+use angland_model::{Align, Flow, Node, Size, TextRole, Widget};
+
+use crate::plan::{Plan, limits};
+use crate::{Around, Out, dim, effective_align, fl, lit, margin, row_cross};
+
+/// How much of a slider's width is taken by the box that shows its number, in points.
+const VALUE_BOX: f32 = 60.0;
+
+/// A layout: its padding and frame if it has them, and then the layout itself.
+pub(crate) fn container(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
+    let padding = n.layout.padding;
+    let painted = n.style.fill.is_some() || n.style.border.is_some();
+    let framed = !padding.is_zero() || painted;
+    if framed {
+        let fill = n.style.fill.map_or("None".to_owned(), |c| {
+            format!(
+                "Some(Color32::from_rgb({}, {}, {}))",
+                c.0[0], c.0[1], c.0[2]
+            )
+        });
+        let border = n.style.border.map_or("None".to_owned(), |b| {
+            format!(
+                "Some((Color32::from_rgb({}, {}, {}), {}))",
+                b.color.0[0],
+                b.color.0[1],
+                b.color.0[2],
+                fl(b.width)
+            )
+        });
+        out.open(&format!(
+            "framed(ui, {}, {fill}, {border}, |ui| {{",
+            margin(padding)
+        ));
+    }
+    lay_out(out, plan, n, width, height);
+    if framed {
+        out.close("})");
+    }
+}
+
+fn fit(out: &mut Out, width: Size, height: Size) {
+    if width != Size::Natural || height != Size::Natural {
+        out.line(&format!("fit_inside(ui, {}, {});", dim(width), dim(height)));
+    }
+}
+
+fn children(out: &mut Out, plan: &Plan, n: &Node) {
+    let columns = match n.widget {
+        Widget::Grid { columns, .. } => Some(columns.max(1)),
+        _ => None,
+    };
+    for (i, child) in n.children.iter().enumerate() {
+        out.line(&format!("{}(ui, state, actions);", plan.function(child.id)));
+        if let Some(columns) = columns
+            && (i + 1) % columns == 0
+        {
+            out.line("ui.end_row();");
+        }
+    }
+}
+
+/// The children of a row, column or group, placed as the layout's content settings say.
+fn place_children(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
+    let flow = n.widget.flow().unwrap_or(Flow::Column);
+    let along = n.layout.content.along;
+    // Spare room only means something when the layout has a size of its own along its length.
+    let sized = match flow {
+        Flow::Row => matches!(width, Size::Fixed(_) | Size::Fill),
+        Flow::Column => matches!(height, Size::Fixed(_) | Size::Fill),
+        Flow::Grid => false,
+    };
+    if sized && matches!(along, Align::Center | Align::End) {
+        let place = if along == Align::Center {
+            "Center"
+        } else {
+            "End"
+        };
+        out.open(&format!(
+            "along(ui, {}, {}, Place::{place}, |ui| {{",
+            n.id.0,
+            flow == Flow::Row
+        ));
+        out.line("let mut used = Rect::NOTHING;");
+        for child in &n.children {
+            out.line(&format!(
+                "used = used.union({}(ui, state, actions));",
+                plan.function(child.id)
+            ));
+        }
+        out.line("used");
+        out.close("});");
+    } else {
+        children(out, plan, n);
+    }
+    let inside = Around::of(n);
+    if flow == Flow::Row
+        && n.children
+            .iter()
+            .any(|c| matches!(effective_align(c, inside), Align::Center | Align::End))
+    {
+        out.line(&format!("remember_row_height(ui, {});", n.id.0));
+    }
+}
+
+fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
+    match &n.widget {
+        Widget::Vertical { spacing } | Widget::Horizontal { spacing } => {
+            let call = if matches!(n.widget, Widget::Vertical { .. }) {
+                "vertical"
+            } else {
+                "horizontal"
+            };
+            // A row that asks for something is laid out from the top, and each item is moved down
+            // as far as it asks.
+            let call = if call == "horizontal" && !row_cross(n).is_auto() {
+                "horizontal_top"
+            } else {
+                call
+            };
+            out.open(&format!("ui.{call}(|ui| {{"));
+            if let Some(s) = spacing {
+                out.line(&format!("set_spacing(ui, {});", fl(*s)));
+            }
+            fit(out, width, height);
+            place_children(out, plan, n, width, height);
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
+        Widget::Group { spacing } => {
+            // A group's children stack, whatever way the row or column it sits in runs.
+            out.open("ui.group(|ui| {");
+            out.open("ui.vertical(|ui| {");
+            if let Some(s) = spacing {
+                out.line(&format!("set_spacing(ui, {});", fl(*s)));
+            }
+            fit(out, width, height);
+            place_children(out, plan, n, width, height);
+            out.close("})");
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
+        Widget::Grid { spacing, .. } => {
+            out.open("ui.scope(|ui| {");
+            fit(out, width, height);
+            match spacing {
+                Some(s) => out.line(&format!("let gap = {};", fl(*s))),
+                None => out.line("let gap = ui.spacing().item_spacing.x;"),
+            }
+            out.open(&format!(
+                "egui::Grid::new({}).spacing([gap, gap]).show(ui, |ui| {{",
+                n.id.0
+            ));
+            children(out, plan, n);
+            out.close("});");
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
+        Widget::Collapsing { title, open } => {
+            out.open(&format!(
+                "let response = egui::CollapsingHeader::new({})",
+                lit(title)
+            ));
+            out.line(&format!(".id_salt({})", n.id.0));
+            out.line(&format!(".default_open({open})"));
+            out.open(".show(ui, |ui| {");
+            fit(out, width, height);
+            children(out, plan, n);
+            out.close("});");
+            out.dedent();
+            out.open("match &response.body_response {");
+            out.line("Some(body) => response.header_response.rect.union(body.rect),");
+            out.line("None => response.header_response.rect,");
+            out.close("}");
+        }
+        Widget::ScrollArea => {
+            out.line("let room = ui.available_size();");
+            out.line("let mut area = egui::ScrollArea::vertical()");
+            out.indent();
+            out.line(&format!(".id_salt({})", n.id.0));
+            out.line(&format!(
+                ".auto_shrink([false, {}]);",
+                matches!(height, Size::Natural)
+            ));
+            out.dedent();
+            if let Size::Fixed(w) = width {
+                out.line(&format!("area = area.max_width({});", fl(w)));
+            }
+            match height {
+                Size::Fixed(h) => out.line(&format!("area = area.max_height({});", fl(h))),
+                Size::Fill => {
+                    out.open("if room.y.is_finite() {");
+                    out.line("area = area.max_height(room.y);");
+                    out.close("}");
+                }
+                Size::Natural => {}
+            }
+            out.open("area.show(ui, |ui| {");
+            children(out, plan, n);
+            out.close("})");
+            out.line(".inner_rect");
+        }
+        _ => out.line("ui.label(\"?\").rect"),
+    }
+}
+
+/// A widget with nothing inside it, in the size it was asked for.
+pub(crate) fn leaf(out: &mut Out, plan: &Plan, n: &Node, parent: Flow, width: Size, height: Size) {
+    let sized = width != Size::Natural || height != Size::Natural;
+    if sized {
+        out.open(&format!(
+            "sized_leaf(ui, {}, {}, |ui, w, h| {{",
+            dim(width),
+            dim(height)
+        ));
+    } else {
+        out.line("let (w, h): (Option<f32>, Option<f32>) = (None, None);");
+    }
+    body(out, plan, n, parent);
+    if sized {
+        out.close("})");
+    }
+}
+
+fn items(options: &[String]) -> String {
+    let list: Vec<String> = options.iter().map(|o| lit(o)).collect();
+    format!("const ITEMS: &[&str] = &[{}];", list.join(", "))
+}
+
+fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
+    let field = format!("state.{}", plan.field(n.id));
+    match &n.widget {
+        Widget::Label { text, role } => {
+            let style = match role {
+                TextRole::Body => "Body",
+                TextRole::Heading => "Heading",
+                TextRole::Small => "Small",
+                TextRole::Monospace => "Monospace",
+            };
+            out.line(&format!(
+                "ui.label(egui::RichText::new({}).text_style(egui::TextStyle::{style})).rect",
+                lit(text)
+            ));
+        }
+        Widget::Button { text, .. } => {
+            out.line(&format!("let response = ui.button({});", lit(text)));
+            if let Some(action) = plan.action(n.id) {
+                out.open("if response.clicked() {");
+                out.line(&format!("actions.push(Action::{action});"));
+                out.close("}");
+            }
+            out.line("response.rect");
+        }
+        Widget::TextEdit {
+            hint, multiline, ..
+        } => {
+            let kind = if *multiline {
+                "multiline"
+            } else {
+                "singleline"
+            };
+            out.line(&format!(
+                "let mut edit = egui::TextEdit::{kind}(&mut {field});"
+            ));
+            if !hint.is_empty() {
+                out.line(&format!("edit = edit.hint_text({});", lit(hint)));
+            }
+            out.line("if let Some(w) = w {");
+            out.line("    edit = edit.desired_width(w);");
+            out.line("}");
+            out.line("if let Some(h) = h {");
+            out.line("    edit = edit.min_size(egui::vec2(0.0, h));");
+            out.line("}");
+            out.line("ui.add(edit).rect");
+        }
+        Widget::Checkbox { text, .. } => {
+            out.line(&format!("ui.checkbox(&mut {field}, {}).rect", lit(text)));
+        }
+        Widget::Hyperlink { text, url } => {
+            // Only web addresses are opened, as in the designer.
+            if url.starts_with("https://") || url.starts_with("http://") {
+                out.line(&format!(
+                    "ui.hyperlink_to({}, {}).rect",
+                    lit(text),
+                    lit(url)
+                ));
+            } else {
+                out.line(&format!(
+                    "ui.label(egui::RichText::new({}).underline()).on_hover_text(\"Not a web address\").rect",
+                    lit(text)
+                ));
+            }
+        }
+        Widget::Slider {
+            min, max, vertical, ..
+        } => {
+            let (lo, hi) = limits(*min, *max);
+            out.line(&format!(
+                "let mut slider = egui::Slider::new(&mut {field}, {}..={});",
+                fl(lo),
+                fl(hi)
+            ));
+            if *vertical {
+                out.line("slider = slider.vertical();");
+                out.open("if let Some(h) = h {");
+                out.line(&format!(
+                    "ui.spacing_mut().slider_width = (h - {}).max(20.0);",
+                    fl(VALUE_BOX)
+                ));
+                out.close("}");
+            } else {
+                out.open("if let Some(w) = w {");
+                out.line("// The slider's own length, without the box that shows its number.");
+                out.line(&format!(
+                    "ui.spacing_mut().slider_width = (w - {}).max(20.0);",
+                    fl(VALUE_BOX)
+                ));
+                out.close("}");
+            }
+            out.line("ui.add(slider).rect");
+        }
+        Widget::DragValue {
+            min, max, speed, ..
+        } => {
+            let (lo, hi) = limits(*min, *max);
+            out.line(&format!(
+                "ui.add(egui::DragValue::new(&mut {field}).range({}..={}).speed({})).rect",
+                fl(lo),
+                fl(hi),
+                fl(*speed)
+            ));
+        }
+        Widget::ComboBox { options, .. } => {
+            out.line(&items(options));
+            out.line(&format!(
+                "{field} = {field}.min(ITEMS.len().saturating_sub(1));"
+            ));
+            out.line("let mut combo = egui::ComboBox::from_id_salt(");
+            out.line(&format!("    {},", n.id.0));
+            out.line(&format!(
+                ").selected_text(ITEMS.get({field}).copied().unwrap_or(\"\"));"
+            ));
+            out.line("if let Some(w) = w {");
+            out.line("    combo = combo.width(w);");
+            out.line("}");
+            out.open("let response = combo.show_ui(ui, |ui| {");
+            out.open("for (i, item) in ITEMS.iter().enumerate() {");
+            out.line(&format!("ui.selectable_value(&mut {field}, i, *item);"));
+            out.close("}");
+            out.close("});");
+            out.line("response.response.rect");
+        }
+        Widget::RadioGroup {
+            options,
+            horizontal,
+            ..
+        } => {
+            out.line(&items(options));
+            out.line(&format!(
+                "{field} = {field}.min(ITEMS.len().saturating_sub(1));"
+            ));
+            out.open("let radios = |ui: &mut Ui| {");
+            out.open("for (i, item) in ITEMS.iter().enumerate() {");
+            out.line(&format!("ui.radio_value(&mut {field}, i, *item);"));
+            out.close("}");
+            out.close("};");
+            let call = if *horizontal {
+                "horizontal"
+            } else {
+                "vertical"
+            };
+            out.line(&format!("ui.{call}(radios).response.rect"));
+        }
+        Widget::ProgressBar {
+            show_percentage, ..
+        } => {
+            out.line(&format!(
+                "let mut bar = egui::ProgressBar::new({field}.clamp(0.0, 1.0));"
+            ));
+            if *show_percentage {
+                out.line("bar = bar.show_percentage();");
+            }
+            out.line("if let Some(w) = w {");
+            out.line("    bar = bar.desired_width(w);");
+            out.line("}");
+            out.line("if let Some(h) = h {");
+            out.line("    bar = bar.desired_height(h);");
+            out.line("}");
+            out.line("ui.add(bar).rect");
+        }
+        Widget::Spinner => out.line("ui.add(egui::Spinner::new()).rect"),
+        Widget::Separator { vertical } => {
+            let dir = if *vertical { "vertical" } else { "horizontal" };
+            out.line(&format!("ui.add(egui::Separator::default().{dir}()).rect"));
+        }
+        Widget::Spacer { size } if parent == Flow::Grid => {
+            // egui can't add space in a grid, so the gap is a cell of its own.
+            out.line(&format!(
+                "ui.allocate_exact_size(egui::vec2({0}, {0}), egui::Sense::hover()).0",
+                fl(*size)
+            ));
+        }
+        Widget::Spacer { size } => {
+            out.line("let before = ui.next_widget_position();");
+            out.line(&format!("ui.add_space({});", fl(*size)));
+            out.line("let after = ui.next_widget_position();");
+            out.line("// A gap has no widget to measure, so it is the ground the space covered.");
+            out.line("Rect::from_two_pos(before, after).expand(3.0)");
+        }
+        _ => out.line("ui.label(\"?\").rect"),
+    }
+}

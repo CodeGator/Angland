@@ -5,8 +5,8 @@ in egui. It runs as a desktop program and in a web browser.
 
 Drag widgets from the palette onto the canvas, arrange them in vertical and horizontal layouts,
 set their properties, try the result in Preview, and save it as a `.ron` file. A program can load
-that file at run time with the `angland-runtime` crate. Generating Rust code from a design is
-planned.
+that file at run time with the `angland-runtime` crate, or turn the design into Rust code (Code
+view, File → Export Rust) that needs only egui.
 
 **Status:** version 0.1.0, under construction and unreleased. See [HANDOFF.md](HANDOFF.md).
 
@@ -35,6 +35,8 @@ cargo xtask web                     # writes dist/web; serve that folder over HT
 |---|---|
 | `angland-model` | The document: widget tree, editing operations, undo history, RON files. No egui. |
 | `angland-runtime` | Draws a document with egui; also finds where a dropped widget would go. |
+| `angland-codegen` | Turns a document into Rust that draws it with egui, with its state, actions and theme. |
+| `angland-codegen-check` | Tests only: builds the samples as generated Rust and compares them with the designer. |
 | `angland-app` | The designer itself (`angland` program, and the web entry point). |
 | `xtask` | `cargo xtask version`, `cargo xtask web`. |
 

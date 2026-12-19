@@ -20,6 +20,7 @@ workspace = true
 [dependencies]
 angland-model.workspace = true
 angland-runtime.workspace = true
+angland-codegen.workspace = true
 eframe.workspace = true
 egui.workspace = true
 # Its async dialogs work natively and in the browser (where saving is a download).

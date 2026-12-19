@@ -1,0 +1,76 @@
+//! Generated Rust for the samples, compiled here, and what is needed to run it in tests.
+//!
+//! Nothing here is for use outside this repository's tests.
+
+#![allow(clippy::missing_panics_doc)]
+
+include!(concat!(env!("OUT_DIR"), "/all.rs"));
+
+/// What a run drew, to compare: how much room, and where each thing was painted on the last frame.
+pub struct Drawn {
+    /// The room the drawing used.
+    pub used: egui::Vec2,
+    /// The bounds of each shape painted, in paint order.
+    pub paints: Vec<egui::Rect>,
+    /// What each of those is: the words of a text, or the kind of shape.
+    pub labels: Vec<String>,
+}
+
+/// What a shape is, for telling which one differs.
+pub fn label_of(shape: &egui::Shape) -> String {
+    match shape {
+        egui::Shape::Text(t) => format!("text {:?}", t.galley.text()),
+        egui::Shape::Rect(_) => "rect".into(),
+        egui::Shape::LineSegment { .. } => "line".into(),
+        egui::Shape::Circle(_) => "circle".into(),
+        egui::Shape::Path(_) => "path".into(),
+        _ => "shape".into(),
+    }
+}
+
+fn flatten(shape: &egui::Shape, out: &mut Vec<(egui::Rect, String)>) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| flatten(s, out)),
+        egui::Shape::Noop => {}
+        other => {
+            // A shape with nothing to show has no bounds to compare.
+            let bounds = other.visual_bounding_rect();
+            if bounds.is_finite() {
+                out.push((bounds, label_of(other)));
+            }
+        }
+    }
+}
+
+/// Runs `frames` frames, drawing with `draw`, and says what it drew.
+fn frame_loop<S>(
+    ctx: &egui::Context,
+    screen: egui::Vec2,
+    frames: usize,
+    mut state: S,
+    mut draw: impl FnMut(&egui::Context, &mut egui::Ui, &mut S),
+) -> Drawn {
+    let mut used = egui::Vec2::ZERO;
+    let mut found = Vec::new();
+    for _ in 0..frames {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            draw(ctx, ui, &mut state);
+            used = ui.min_rect().size();
+        });
+        output.textures_delta.clear();
+        found.clear();
+        for clipped in &output.shapes {
+            flatten(&clipped.shape, &mut found);
+        }
+    }
+    let (paints, labels) = found.into_iter().unzip();
+    Drawn {
+        used,
+        paints,
+        labels,
+    }
+}

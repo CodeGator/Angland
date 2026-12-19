@@ -30,7 +30,12 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
         // The ground, under everything and across the whole visible area.
         ui.painter()
             .rect_filled(ui.clip_rect(), 0.0, style.visuals.panel_fill);
-        node(ui, &doc.root, state, options, Flow::Column);
+        let top = Around {
+            flow: Flow::Column,
+            cross: Align::Auto,
+            id: u64::MAX,
+        };
+        node(ui, &doc.root, state, options, top);
     });
 }
 
@@ -41,8 +46,25 @@ struct Fit {
     height: Size,
 }
 
-fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, parent: Flow) {
+/// What a node's parent is to it: which way it runs, what it asks of children that don't ask for
+/// anything themselves, and who it is (rows remember their height under it).
+#[derive(Clone, Copy)]
+struct Around {
+    flow: Flow,
+    /// Where a child sits across, unless it has an Align of its own. `Auto`: as egui does it.
+    cross: Align,
+    id: u64,
+}
+
+/// Draws a node, and says what space it took up, margins included.
+fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around: Around) -> Rect {
+    let parent = around.flow;
     let l = n.layout;
+    let align = if l.align.is_auto() {
+        around.cross
+    } else {
+        l.align
+    };
     // A grid's cells are as wide as their widest, so "the room that is left" means nothing there.
     let neutral = |size: Size| {
         if parent == Flow::Grid && size == Size::Fill {
@@ -55,19 +77,20 @@ fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, parent: Flow
         width: neutral(l.width),
         height: neutral(l.height),
     };
-    let rect = margined(ui, &l, |ui| {
-        aligned(ui, n, parent, |ui| {
+    let (outer, rect) = margined(ui, &l, |ui| {
+        aligned(ui, n, around, align, |ui| {
             styled(ui, n, |ui| {
                 if n.widget.is_container() {
                     container(ui, n, state, options, fit)
                 } else {
-                    sized_leaf(ui, n, state, options, fit)
+                    sized_leaf(ui, n, state, options, fit, parent)
                 }
             })
         })
     });
     // What is cut off by a scroll area can't be pointed at, so it is not a place either.
     state.record(n.id, rect.intersect(ui.clip_rect()));
+    outer
 }
 
 /// Draws a node in its own style: what it sets passes down to what is inside it, and for a widget
@@ -100,27 +123,49 @@ fn margin_of(sides: Sides) -> Margin {
     }
 }
 
-/// Space outside the widget.
-fn margined(ui: &mut Ui, l: &Layout, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+/// Space outside the widget. Returns the rect with the margin and the rect without.
+fn margined(ui: &mut Ui, l: &Layout, body: impl FnOnce(&mut Ui) -> Rect) -> (Rect, Rect) {
     if l.margin.is_zero() {
-        return body(ui);
+        let rect = body(ui);
+        return (rect, rect);
     }
-    let mut rect = Rect::NOTHING;
-    Frame::NONE
+    let mut inner = Rect::NOTHING;
+    let outer = Frame::NONE
         .outer_margin(margin_of(l.margin))
-        .show(ui, |ui| rect = body(ui));
-    rect
+        .show(ui, |ui| inner = body(ui))
+        .response
+        .rect;
+    (outer, inner)
 }
 
-/// Puts the widget at the left, middle or right of a vertical parent.
+/// Puts the widget across its parent: at the left, middle or right of a column, or at the top,
+/// middle or bottom of a row.
 ///
-/// egui has no way to centre what hasn't been drawn, so this goes by the widget's width on the
-/// frame before; the first frame puts it at the left and asks for another.
-fn aligned(ui: &mut Ui, n: &Node, parent: Flow, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
-    let align = n.layout.align;
-    if parent != Flow::Column || !matches!(align, Align::Center | Align::End) {
+/// egui has no way to centre what hasn't been drawn, so this goes by the widget's size on the
+/// frame before (and a row's height); the first frame puts it at the start and asks for another.
+fn aligned(
+    ui: &mut Ui,
+    n: &Node,
+    around: Around,
+    align: Align,
+    body: impl FnOnce(&mut Ui) -> Rect,
+) -> Rect {
+    if !matches!(align, Align::Center | Align::End) {
         return body(ui);
     }
+    match around.flow {
+        Flow::Column => aligned_in_column(ui, n, align, body),
+        Flow::Row => aligned_in_row(ui, n, around.id, align, body),
+        Flow::Grid => body(ui),
+    }
+}
+
+fn aligned_in_column(
+    ui: &mut Ui,
+    n: &Node,
+    align: Align,
+    body: impl FnOnce(&mut Ui) -> Rect,
+) -> Rect {
     let key = egui::Id::new(("angland-width", n.id));
     let before: Option<f32> = ui.data(|d| d.get_temp(key));
     let room = ui.available_width();
@@ -138,12 +183,48 @@ fn aligned(ui: &mut Ui, n: &Node, parent: Flow, body: impl FnOnce(&mut Ui) -> Re
             ui.add_space(offset);
             ui.spacing_mut().item_spacing = gap;
             // Only the offset runs sideways: what is aligned lays itself out as it would anywhere.
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), body)
-                .inner
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                // Wrap at the width of the whole column, not at what is left after the gap: a
+                // widget that has just got wider (the real font arriving) would otherwise wrap,
+                // measure the width it was given, and stay wrapped for ever.
+                ui.set_max_width(room);
+                body(ui)
+            })
+            .inner
         })
         .inner;
     if before.is_none_or(|w| (w - rect.width()).abs() > 0.5) {
         ui.data_mut(|d| d.insert_temp(key, rect.width()));
+        ui.ctx().request_repaint();
+    }
+    rect
+}
+
+fn aligned_in_row(
+    ui: &mut Ui,
+    n: &Node,
+    row: u64,
+    align: Align,
+    body: impl FnOnce(&mut Ui) -> Rect,
+) -> Rect {
+    let key = egui::Id::new(("angland-height", n.id));
+    let before: Option<f32> = ui.data(|d| d.get_temp(key));
+    let row_height: Option<f32> =
+        ui.data(|d| d.get_temp(egui::Id::new(("angland-row-height", row))));
+    let offset = match (align, before, row_height) {
+        (Align::Center, Some(h), Some(row)) => (row - h) / 2.0,
+        (Align::End, Some(h), Some(row)) => row - h,
+        _ => 0.0,
+    }
+    .max(0.0);
+    let rect = ui
+        .vertical(|ui| {
+            ui.add_space(offset);
+            body(ui)
+        })
+        .inner;
+    if before.is_none_or(|h| (h - rect.height()).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, rect.height()));
         ui.ctx().request_repaint();
     }
     rect
@@ -159,11 +240,18 @@ fn extent(size: Size, room: f32) -> Option<f32> {
 }
 
 /// A widget with nothing inside it, in the size it was asked for.
-fn sized_leaf(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit) -> Rect {
+fn sized_leaf(
+    ui: &mut Ui,
+    n: &Node,
+    state: &mut State,
+    options: Options,
+    fit: Fit,
+    parent: Flow,
+) -> Rect {
     let room = ui.available_size();
     let (w, h) = (extent(fit.width, room.x), extent(fit.height, room.y));
     if w.is_none() && h.is_none() {
-        return leaf(ui, n, state, options, None, None);
+        return leaf(ui, n, state, options, parent, None, None);
     }
     // A cell of the size, in which the widget stretches to fill whatever direction was set.
     let layout = egui::Layout::top_down(egui::Align::Min)
@@ -174,7 +262,7 @@ fn sized_leaf(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: F
         layout,
         |ui| {
             ui.set_min_size(vec2(w.unwrap_or(0.0), h.unwrap_or(0.0)));
-            leaf(ui, n, state, options, w, h)
+            leaf(ui, n, state, options, parent, w, h)
         },
     )
     .inner
@@ -186,6 +274,7 @@ fn leaf(
     n: &Node,
     state: &mut State,
     options: Options,
+    parent: Flow,
     w: Option<f32>,
     h: Option<f32>,
 ) -> Rect {
@@ -377,6 +466,10 @@ fn leaf(
             };
             ui.add(separator).rect
         }
+        Widget::Spacer { size } if parent == Flow::Grid => {
+            // egui can't add space in a grid, so the gap is a cell of its own.
+            ui.allocate_exact_size(vec2(*size, *size), Sense::hover()).0
+        }
         Widget::Spacer { size } => {
             let before = ui.next_widget_position();
             ui.add_space(*size);
@@ -397,15 +490,40 @@ fn limits(min: f32, max: f32) -> (f64, f64) {
     if hi > lo { (lo, hi) } else { (lo, lo + 1.0) }
 }
 
-/// Draws a node's children, one after another.
-fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Options) {
+/// What a row asks of its children across it: the layout's own setting, or the top if any child has
+/// an Align of its own. `Auto` is egui's own row, which puts items at the top apart from centring
+/// the ones of ordinary height; the rest are laid out from the top and moved down by what they ask.
+fn row_cross(n: &Node) -> Align {
+    let set = n.layout.content.across;
+    if !set.is_auto() {
+        set
+    } else if n.children.iter().any(|c| !c.layout.align.is_auto()) {
+        Align::Start
+    } else {
+        Align::Auto
+    }
+}
+
+/// Draws a node's children, one after another, and says what space they took up together.
+fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Options) -> Rect {
     let flow = n.widget.flow().unwrap_or(Flow::Column);
     let columns = match n.widget {
         Widget::Grid { columns, .. } => Some(columns.max(1)),
         _ => None,
     };
+    let cross = match flow {
+        Flow::Row => row_cross(n),
+        Flow::Column => n.layout.content.across,
+        Flow::Grid => Align::Auto,
+    };
+    let around = Around {
+        flow,
+        cross,
+        id: n.id.0,
+    };
+    let mut used = Rect::NOTHING;
     for (i, child) in n.children.iter().enumerate() {
-        node(ui, child, state, options, flow);
+        used = used.union(node(ui, child, state, options, around));
         if let Some(columns) = columns
             && (i + 1) % columns == 0
         {
@@ -422,6 +540,62 @@ fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Options) {
             egui::FontId::proportional(11.0),
             ui.visuals().weak_text_color(),
         );
+    }
+    used
+}
+
+/// The children of a row, column or group, placed as the layout's content settings say.
+///
+/// Placing them as a group along the layout needs to know how much room they take, which is only
+/// known once they are drawn, so it goes by the frame before.
+fn place_children(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit) {
+    let flow = n.widget.flow().unwrap_or(Flow::Column);
+    let along = n.layout.content.along;
+    // Spare room only means something when the layout has a size of its own along its length.
+    let sized = match flow {
+        Flow::Row => matches!(fit.width, Size::Fixed(_) | Size::Fill),
+        Flow::Column => matches!(fit.height, Size::Fixed(_) | Size::Fill),
+        Flow::Grid => false,
+    };
+    let wants = sized && matches!(along, Align::Center | Align::End);
+    let key = egui::Id::new(("angland-along", n.id));
+    let before: Option<f32> = ui.data(|d| d.get_temp(key));
+    if wants && let Some(used) = before {
+        let room = if flow == Flow::Row {
+            ui.available_width()
+        } else {
+            ui.available_height()
+        };
+        if room.is_finite() {
+            let spare = (room - used).max(0.0);
+            ui.add_space(if along == Align::Center {
+                spare / 2.0
+            } else {
+                spare
+            });
+        }
+    }
+    let used = children(ui, n, state, options);
+    if wants && used.is_positive() {
+        let size = if flow == Flow::Row {
+            used.width()
+        } else {
+            used.height()
+        };
+        if before.is_none_or(|b| (b - size).abs() > 0.5) {
+            ui.data_mut(|d| d.insert_temp(key, size));
+            ui.ctx().request_repaint();
+        }
+    }
+    if flow == Flow::Row {
+        // Children that sit in the middle or at the bottom of the row go by its height.
+        let height = ui.min_rect().height();
+        let row_key = egui::Id::new(("angland-row-height", n.id.0));
+        let known: Option<f32> = ui.data(|d| d.get_temp(row_key));
+        if known.is_none_or(|k| (k - height).abs() > 0.5) {
+            ui.data_mut(|d| d.insert_temp(row_key, height));
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -479,19 +653,24 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
             ui.vertical(|ui| {
                 set_spacing(ui, *spacing);
                 fit_inside(ui, fit);
-                children(ui, n, state, options);
+                place_children(ui, n, state, options, fit);
             })
             .response
             .rect
         }
         Widget::Horizontal { spacing } => {
-            ui.horizontal(|ui| {
+            let contents = |ui: &mut Ui| {
                 set_spacing(ui, *spacing);
                 fit_inside(ui, fit);
-                children(ui, n, state, options);
-            })
-            .response
-            .rect
+                place_children(ui, n, state, options, fit);
+            };
+            // A row that asks for something is laid out from the top, and each item is moved down
+            // as far as it asks.
+            if row_cross(n).is_auto() {
+                ui.horizontal(contents).response.rect
+            } else {
+                ui.horizontal_top(contents).response.rect
+            }
         }
         Widget::Group { spacing } => {
             // A group's children stack, whatever way the row or column it sits in runs.
@@ -499,7 +678,7 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
                 ui.vertical(|ui| {
                     set_spacing(ui, *spacing);
                     fit_inside(ui, fit);
-                    children(ui, n, state, options);
+                    place_children(ui, n, state, options, fit);
                 })
             })
             .response
@@ -575,11 +754,16 @@ mod tests {
 
     /// Draws a few frames (alignment needs two) at a known width.
     fn draw(doc: &Document, options: Options) -> State {
+        draw_in(doc, options, vec2(WIDTH, 400.0))
+    }
+
+    /// The same, in a window of the size given.
+    fn draw_in(doc: &Document, options: Options, screen: egui::Vec2) -> State {
         let ctx = egui::Context::default();
         let mut state = State::default();
         for _ in 0..4 {
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 400.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| show(ui, doc, &mut state, options));
@@ -851,6 +1035,338 @@ mod tests {
             assert!(
                 rb.min.y >= ra.max.y - 0.5,
                 "in a row: {in_row}; {ra:?} {rb:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_spacer_in_a_grid_is_a_cell_and_not_a_crash() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let grid = doc.create(Kind::Grid);
+        let (a, gap, b) = (
+            doc.create(Kind::Label),
+            doc.create(Kind::Spacer),
+            doc.create(Kind::Label),
+        );
+        let (grid_id, gap_id) = (grid.id, gap.id);
+        doc.insert(root, 0, grid).unwrap();
+        for (i, n) in [a, gap, b].into_iter().enumerate() {
+            doc.insert(grid_id, i, n).unwrap();
+        }
+        let state = draw(&doc, Options::default());
+        let r = state.rect_of(gap_id).unwrap();
+        assert!(r.width() >= 16.0 && r.height() >= 16.0, "{r:?}");
+    }
+
+    /// A layout of `kind` in the root, holding `count` buttons, which `edit` may change.
+    fn layout_of(
+        kind: Kind,
+        count: usize,
+        edit: impl FnOnce(&mut Node),
+    ) -> (Document, NodeId, Vec<NodeId>) {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut layout = doc.create(kind);
+        edit(&mut layout);
+        let id = layout.id;
+        doc.insert(root, 0, layout).unwrap();
+        let mut kids = Vec::new();
+        for i in 0..count {
+            let b = doc.create(Kind::Button);
+            kids.push(b.id);
+            doc.insert(id, i, b).unwrap();
+        }
+        (doc, id, kids)
+    }
+
+    /// The gaps between a layout's edge and its first and last child, along x.
+    fn gaps_x(s: &State, layout: NodeId, kids: &[NodeId]) -> (f32, f32) {
+        let l = s.rect_of(layout).unwrap();
+        let (first, last) = (
+            s.rect_of(kids[0]).unwrap(),
+            s.rect_of(*kids.last().unwrap()).unwrap(),
+        );
+        (first.min.x - l.min.x, l.max.x - last.max.x)
+    }
+
+    fn gaps_y(s: &State, layout: NodeId, kids: &[NodeId]) -> (f32, f32) {
+        let l = s.rect_of(layout).unwrap();
+        let (first, last) = (
+            s.rect_of(kids[0]).unwrap(),
+            s.rect_of(*kids.last().unwrap()).unwrap(),
+        );
+        (first.min.y - l.min.y, l.max.y - last.max.y)
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1.5
+    }
+
+    #[test]
+    fn a_row_places_its_children_as_a_group_along_itself() {
+        for (along, left_is_zero, right_is_zero, even) in [
+            (Align::Start, true, false, false),
+            (Align::Center, false, false, true),
+            (Align::End, false, true, false),
+        ] {
+            let (doc, row, kids) = layout_of(Kind::Horizontal, 3, |n| {
+                n.layout.width = Size::Fixed(400.0);
+                n.layout.content.along = along;
+            });
+            let (left, right) = gaps_x(&draw(&doc, Options::default()), row, &kids);
+            assert_eq!(near(left, 0.0), left_is_zero, "{along:?}: {left} {right}");
+            assert_eq!(near(right, 0.0), right_is_zero, "{along:?}: {left} {right}");
+            assert_eq!(near(left, right), even, "{along:?}: {left} {right}");
+        }
+    }
+
+    #[test]
+    fn a_column_places_its_children_as_a_group_down_itself() {
+        for (along, top_is_zero, bottom_is_zero, even) in [
+            (Align::Start, true, false, false),
+            (Align::Center, false, false, true),
+            (Align::End, false, true, false),
+        ] {
+            let (doc, col, kids) = layout_of(Kind::Vertical, 3, |n| {
+                n.layout.height = Size::Fixed(300.0);
+                n.layout.content.along = along;
+            });
+            let (top, bottom) = gaps_y(&draw(&doc, Options::default()), col, &kids);
+            assert_eq!(near(top, 0.0), top_is_zero, "{along:?}: {top} {bottom}");
+            assert_eq!(
+                near(bottom, 0.0),
+                bottom_is_zero,
+                "{along:?}: {top} {bottom}"
+            );
+            assert_eq!(near(top, bottom), even, "{along:?}: {top} {bottom}");
+        }
+    }
+
+    #[test]
+    fn along_does_nothing_in_a_layout_with_no_size_of_its_own() {
+        let (doc, row, kids) = layout_of(Kind::Horizontal, 2, |n| {
+            n.layout.content.along = Align::Center;
+        });
+        let (left, _) = gaps_x(&draw(&doc, Options::default()), row, &kids);
+        assert!(
+            near(left, 0.0),
+            "a natural row is as wide as its children: {left}"
+        );
+    }
+
+    #[test]
+    fn a_groups_content_is_placed_inside_its_frame() {
+        let (doc, group, kids) = layout_of(Kind::Group, 2, |n| {
+            n.layout.width = Size::Fixed(300.0);
+            n.layout.content.along = Align::Center;
+            n.layout.content.across = Align::Center;
+        });
+        let s = draw(&doc, Options::default());
+        let g = s.rect_of(group).unwrap();
+        // A group is a column: across centres each child between its edges.
+        for k in &kids {
+            let r = s.rect_of(*k).unwrap();
+            assert!(near(r.min.x - g.min.x, g.max.x - r.max.x), "{g:?} {r:?}");
+        }
+    }
+
+    #[test]
+    fn margins_count_as_part_of_what_is_centred() {
+        let (mut doc, row, kids) = layout_of(Kind::Horizontal, 2, |n| {
+            n.layout.width = Size::Fixed(400.0);
+            n.layout.content.along = Align::Center;
+        });
+        doc.get_mut(kids[0]).unwrap().layout.margin.left = 30.0;
+        let (left, right) = gaps_x(&draw(&doc, Options::default()), row, &kids);
+        assert!(
+            near(left - right, 30.0),
+            "the margin is inside the group: {left} {right}"
+        );
+    }
+
+    /// A row of a label and a tall button, which `edit` sets up.
+    fn mixed_row(edit: impl FnOnce(&mut Node)) -> (Document, NodeId, NodeId, NodeId) {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut row = doc.create(Kind::Horizontal);
+        edit(&mut row);
+        let row_id = row.id;
+        doc.insert(root, 0, row).unwrap();
+        let label = doc.create(Kind::Label);
+        let mut tall = doc.create(Kind::Button);
+        tall.layout.height = Size::Fixed(80.0);
+        let (l, t) = (label.id, tall.id);
+        doc.insert(row_id, 0, label).unwrap();
+        doc.insert(row_id, 1, tall).unwrap();
+        (doc, row_id, l, t)
+    }
+
+    #[test]
+    fn a_row_lines_its_items_up_at_the_top_middle_or_bottom() {
+        for (across, check) in [
+            (Align::Auto, "top"),
+            (Align::Center, "middle"),
+            (Align::Start, "top"),
+            (Align::End, "bottom"),
+        ] {
+            let (doc, _, label, tall) = mixed_row(|n| n.layout.content.across = across);
+            let s = draw(&doc, Options::default());
+            let (l, t) = (s.rect_of(label).unwrap(), s.rect_of(tall).unwrap());
+            match check {
+                "top" => assert!(near(l.min.y, t.min.y), "{across:?}: {l:?} {t:?}"),
+                "bottom" => assert!(near(l.max.y, t.max.y), "{across:?}: {l:?} {t:?}"),
+                _ => assert!(near(l.center().y, t.center().y), "{across:?}: {l:?} {t:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_widgets_own_align_beats_what_its_layout_asks() {
+        // The layout says bottom; the label says top.
+        let (mut doc, _, label, tall) = mixed_row(|n| n.layout.content.across = Align::End);
+        doc.get_mut(label).unwrap().layout.align = Align::Start;
+        let s = draw(&doc, Options::default());
+        let (l, t) = (s.rect_of(label).unwrap(), s.rect_of(tall).unwrap());
+        assert!(near(l.min.y, t.min.y), "{l:?} {t:?}");
+
+        // With the layout on Auto, one widget that asks for the bottom moves alone.
+        let (mut doc, _, label, tall) = mixed_row(|_| {});
+        doc.get_mut(label).unwrap().layout.align = Align::End;
+        let s = draw(&doc, Options::default());
+        let (l, t) = (s.rect_of(label).unwrap(), s.rect_of(tall).unwrap());
+        assert!(near(l.max.y, t.max.y), "{l:?} {t:?}");
+    }
+
+    #[test]
+    fn a_column_puts_its_children_left_centre_or_right_unless_they_say_otherwise() {
+        for (across, want) in [
+            (Align::Auto, "left"),
+            (Align::Start, "left"),
+            (Align::Center, "middle"),
+            (Align::End, "right"),
+        ] {
+            let (doc, col, kids) = layout_of(Kind::Vertical, 1, |n| {
+                n.layout.width = Size::Fixed(400.0);
+                n.layout.content.across = across;
+            });
+            let (left, right) = gaps_x(&draw(&doc, Options::default()), col, &kids);
+            match want {
+                "left" => assert!(near(left, 0.0), "{across:?}: {left} {right}"),
+                "right" => assert!(near(right, 0.0), "{across:?}: {left} {right}"),
+                _ => assert!(near(left, right), "{across:?}: {left} {right}"),
+            }
+        }
+        let (mut doc, col, kids) = layout_of(Kind::Vertical, 1, |n| {
+            n.layout.width = Size::Fixed(400.0);
+            n.layout.content.across = Align::End;
+        });
+        doc.get_mut(kids[0]).unwrap().layout.align = Align::Start;
+        let (left, _) = gaps_x(&draw(&doc, Options::default()), col, &kids);
+        assert!(near(left, 0.0), "its own Align wins: {left}");
+    }
+
+    #[test]
+    fn an_old_file_with_no_content_settings_draws_as_it_did() {
+        // Nothing set: as egui lays a row out, which is from the top.
+        let (doc, _, label, tall) = mixed_row(|_| {});
+        let s = draw(&doc, Options::default());
+        let (l, t) = (s.rect_of(label).unwrap(), s.rect_of(tall).unwrap());
+        assert!(near(l.min.y, t.min.y), "{l:?} {t:?}");
+    }
+
+    /// The ids of the nodes with `name`, in the order they are in the document.
+    fn named(doc: &Document, name: &str) -> Vec<NodeId> {
+        let mut ids = Vec::new();
+        doc.walk(|n| {
+            if n.name == name {
+                ids.push(n.id);
+            }
+        });
+        ids
+    }
+
+    #[test]
+    fn the_alignment_sample_shows_what_it_says() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/alignment.ron");
+        let doc = Document::from_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let s = draw_in(&doc, Options::default(), vec2(WIDTH, 1200.0));
+        let rect = |name: &str| s.rect_of(named(&doc, name)[0]).unwrap();
+
+        // The button bar is centred and the toolbar is against the right.
+        let (bar, cancel, apply) = (rect("Button bar"), rect("Cancel"), rect("Apply"));
+        assert!(
+            near(cancel.min.x - bar.min.x, bar.max.x - apply.max.x),
+            "{bar:?} {cancel:?} {apply:?}"
+        );
+        let (toolbar, close) = (rect("Toolbar"), rect("Close"));
+        assert!(near(toolbar.max.x, close.max.x), "{toolbar:?} {close:?}");
+
+        // Top, middle and bottom.
+        let (top, tall1) = (rect("Top label"), rect("Tall 1"));
+        assert!(near(top.min.y, tall1.min.y));
+        let (mid, tall2) = (rect("Middle label"), rect("Tall 2"));
+        assert!(near(mid.center().y, tall2.center().y));
+        let (bottom, tall3) = (rect("Bottom label"), rect("Tall 3"));
+        assert!(near(bottom.max.y, tall3.max.y));
+
+        // The card's contents are centred both ways.
+        let (card, welcome, start) = (rect("Card"), rect("Welcome"), rect("Get started"));
+        assert!(
+            near(welcome.center().x, card.center().x) && near(start.center().x, card.center().x)
+        );
+        let (above, below) = (welcome.min.y - card.min.y, card.max.y - start.max.y);
+        assert!(near(above, below), "{card:?} {welcome:?} {start:?}");
+
+        // A column centres its children, except the one with an Align of its own.
+        let (column, centred, right) = (rect("Column"), rect("Centred"), rect("Right"));
+        assert!(
+            near(centred.center().x, column.center().x),
+            "{column:?} {centred:?}"
+        );
+        assert!(near(right.max.x, column.max.x), "{column:?} {right:?}");
+    }
+
+    #[test]
+    fn text_pushed_to_the_right_edge_does_not_wrap() {
+        // The room left is exactly the text's width, so rounding the gap up would wrap the text.
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut col = doc.create(Kind::Vertical);
+        col.layout.width = Size::Fixed(400.0);
+        col.layout.content.across = Align::End;
+        let col_id = col.id;
+        doc.insert(root, 0, col).unwrap();
+        let mut labels = Vec::new();
+        for (i, text) in [
+            "Right, by its own Align",
+            "Another line that is a bit longer",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut label = doc.create(Kind::Label);
+            label.widget = Widget::Label {
+                text: text.into(),
+                role: angland_model::TextRole::Body,
+            };
+            labels.push(label.id);
+            doc.insert(col_id, i, label).unwrap();
+        }
+        let one_line = {
+            let (single, id) = one(Kind::Label, |_| {});
+            draw(&single, Options::default())
+                .rect_of(id)
+                .unwrap()
+                .height()
+        };
+        let s = draw(&doc, Options::default());
+        for id in labels {
+            let r = s.rect_of(id).unwrap();
+            assert!(
+                near(r.height(), one_line),
+                "wrapped: {r:?}, one line is {one_line}"
             );
         }
     }

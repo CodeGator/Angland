@@ -82,6 +82,8 @@ pub(crate) enum Mode {
     Design,
     /// The UI as a program would show it: buttons click, boxes take text.
     Preview,
+    /// The design as Rust code.
+    Code,
 }
 
 /// The designer.
@@ -107,7 +109,9 @@ pub struct App {
     /// Where the canvas drew each widget.
     pub(crate) design: State,
     preview: State,
-    files: Files,
+    pub(crate) files: Files,
+    /// The Rust made from the document, and the document it was made from.
+    pub(crate) code: Option<(Document, angland_codegen::Generated)>,
     file_name: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     path: Option<std::path::PathBuf>,
@@ -146,6 +150,7 @@ impl App {
             design: State::default(),
             preview: State::default(),
             files: Files::new(),
+            code: None,
             file_name: None,
             #[cfg(not(target_arch = "wasm32"))]
             path: None,
@@ -317,6 +322,9 @@ impl App {
                     let _ = path;
                 }
                 Event::FontOpened { file_name, bytes } => self.add_font(&file_name, bytes),
+                Event::Exported { folder, files } => {
+                    self.status = format!("Exported {files} file(s) to {folder}.");
+                }
                 Event::SaveCancelled => self.after_save = None,
                 Event::Failed(message) => {
                     self.after_save = None;
@@ -564,6 +572,20 @@ impl App {
                     self.save_as(&ctx);
                     ui.close();
                 }
+                ui.separator();
+                let export_label = if cfg!(target_arch = "wasm32") {
+                    "Download Rust (zip)…"
+                } else {
+                    "Export Rust…"
+                };
+                if ui.button(export_label).clicked() {
+                    self.export_rust(&ctx);
+                    ui.close();
+                }
+                if ui.button("Copy as Rust").clicked() {
+                    self.copy_code(&ctx);
+                    ui.close();
+                }
             });
             ui.menu_button("Edit", |ui| {
                 if ui
@@ -603,6 +625,7 @@ impl App {
             ui.separator();
             ui.selectable_value(&mut self.mode, Mode::Design, "Design");
             ui.selectable_value(&mut self.mode, Mode::Preview, "Preview");
+            ui.selectable_value(&mut self.mode, Mode::Code, "Code");
         });
     }
 
@@ -664,6 +687,7 @@ impl App {
         egui::CentralPanel::default().show(ui, |ui| match self.mode {
             Mode::Design => self.canvas_ui(ui),
             Mode::Preview => self.preview_ui(ui),
+            Mode::Code => self.code_ui(ui),
         });
 
         self.drag_label(&ctx);
@@ -1295,5 +1319,45 @@ mod tests {
         app.dirty = false;
         assert!(!close(&mut h, &mut app));
         assert_eq!(app.ask, None);
+    }
+
+    #[test]
+    fn the_code_view_shows_the_design_as_rust_and_follows_edits() {
+        let (mut app, _) = app_with_row();
+        app.mode = Mode::Code;
+        let mut h = Harness::new();
+        for _ in 0..3 {
+            h.frame(&mut app, vec![]);
+        }
+        let first = app.code.as_ref().expect("made").1.code.clone();
+        assert!(first.starts_with(angland_codegen::MARK));
+        assert!(
+            first.contains("ui.button("),
+            "the buttons of the row are in it"
+        );
+        // Unchanged, it is not made again; changed, it is.
+        h.frame(&mut app, vec![]);
+        app.add_widget(Kind::Checkbox);
+        h.frame(&mut app, vec![]);
+        let second = &app.code.as_ref().unwrap().1.code;
+        assert_ne!(*second, first);
+        assert!(second.contains("ui.checkbox("));
+    }
+
+    #[test]
+    fn copy_as_rust_puts_the_code_on_the_clipboard() {
+        let (mut app, _) = app_with_row();
+        let ctx = egui::Context::default();
+        app.copy_code(&ctx);
+        // `copy_text` is a command that comes out with the next frame.
+        let mut out = ctx.run_ui(RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let copied = out.platform_output.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        });
+        let text = copied.expect("something was copied");
+        assert!(text.starts_with(angland_codegen::MARK));
+        assert!(app.status.contains("Copied"));
     }
 }

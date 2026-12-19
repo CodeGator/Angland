@@ -1,0 +1,23 @@
+[package]
+name = "angland-codegen-check"
+description = "Builds the samples as generated Rust and checks they draw as the designer does. Not published."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+
+[build-dependencies]
+angland-codegen.workspace = true
+angland-model.workspace = true
+angland-runtime.workspace = true
+
+[dev-dependencies]
+angland-model.workspace = true
+angland-runtime.workspace = true

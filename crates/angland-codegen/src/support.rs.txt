@@ -1,0 +1,322 @@
+// ---- Support ------------------------------------------------------------------------------------
+//
+// What Angland does around each widget: its margin, where it sits across its parent, its size and
+// its look. These are the same steps the designer takes, so what you see there is what you get.
+
+/// How big a widget is along one direction.
+#[derive(Clone, Copy)]
+enum Dim {
+    Natural,
+    Fixed(f32),
+    Fill,
+}
+
+/// Where a widget sits across the width of a vertical parent.
+#[derive(Clone, Copy)]
+enum Place {
+    Center,
+    End,
+}
+
+/// What a widget changes about the theme.
+struct Looks {
+    text_color: Option<Color32>,
+    text_size: Option<f32>,
+    rounding: Option<f32>,
+    fill: Option<Color32>,
+    border: Option<(Color32, f32)>,
+}
+
+/// Space outside the widget. Gives back the space it took, margin included.
+fn margined(ui: &mut Ui, margin: Margin, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    Frame::NONE
+        .outer_margin(margin)
+        .show(ui, |ui| body(ui))
+        .response
+        .rect
+}
+
+/// Puts the widget at the middle or the right of a column.
+///
+/// egui can't centre what hasn't been drawn, so this goes by the widget's width on the frame
+/// before; the first frame puts it at the left and asks for another.
+fn aligned_in_column(ui: &mut Ui, id: u64, place: Place, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    let key = egui::Id::new(("angland-width", id));
+    let before: Option<f32> = ui.data(|d| d.get_temp(key));
+    let room = ui.available_width();
+    let offset = match (place, before) {
+        (Place::Center, Some(w)) => (room - w) / 2.0,
+        (Place::End, Some(w)) => room - w,
+        _ => 0.0,
+    }
+    .max(0.0);
+    let rect = ui
+        .with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            // No gap between the offset and the widget, but what is inside keeps its own.
+            let gap = ui.spacing().item_spacing;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(offset);
+            ui.spacing_mut().item_spacing = gap;
+            // Only the offset runs sideways: what is aligned lays itself out as it would anywhere.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                // Wrap at the width of the whole column, not at what is left after the gap: a
+                // widget that has just got wider (the real font arriving) would otherwise wrap,
+                // measure the width it was given, and stay wrapped for ever.
+                ui.set_max_width(room);
+                body(ui)
+            })
+            .inner
+        })
+        .inner;
+    if before.is_none_or(|w| (w - rect.width()).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, rect.width()));
+        ui.ctx().request_repaint();
+    }
+    rect
+}
+
+/// Puts the widget at the middle or the bottom of a row, by the row's height on the frame before.
+fn aligned_in_row(
+    ui: &mut Ui,
+    id: u64,
+    row: u64,
+    place: Place,
+    body: impl FnOnce(&mut Ui) -> Rect,
+) -> Rect {
+    let key = egui::Id::new(("angland-height", id));
+    let before: Option<f32> = ui.data(|d| d.get_temp(key));
+    let row_height: Option<f32> = ui.data(|d| d.get_temp(egui::Id::new(("angland-row-height", row))));
+    let offset = match (place, before, row_height) {
+        (Place::Center, Some(h), Some(row)) => (row - h) / 2.0,
+        (Place::End, Some(h), Some(row)) => row - h,
+        _ => 0.0,
+    }
+    .max(0.0);
+    let rect = ui
+        .vertical(|ui| {
+            ui.add_space(offset);
+            body(ui)
+        })
+        .inner;
+    if before.is_none_or(|h| (h - rect.height()).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, rect.height()));
+        ui.ctx().request_repaint();
+    }
+    rect
+}
+
+/// Notes how tall a row is, for the widgets in it that sit in the middle or at the bottom.
+fn remember_row_height(ui: &mut Ui, row: u64) {
+    let height = ui.min_rect().height();
+    let key = egui::Id::new(("angland-row-height", row));
+    let known: Option<f32> = ui.data(|d| d.get_temp(key));
+    if known.is_none_or(|k| (k - height).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, height));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Places what `body` draws, as a group, in the middle or at the end of a layout's length (its
+/// width for a row, its height for a column), by the room it took on the frame before. `body`
+/// says what space it used.
+fn along(ui: &mut Ui, id: u64, row: bool, place: Place, body: impl FnOnce(&mut Ui) -> Rect) {
+    let key = egui::Id::new(("angland-along", id));
+    let before: Option<f32> = ui.data(|d| d.get_temp(key));
+    if let Some(used) = before {
+        let room = if row { ui.available_width() } else { ui.available_height() };
+        if room.is_finite() {
+            let spare = (room - used).max(0.0);
+            ui.add_space(if matches!(place, Place::Center) { spare / 2.0 } else { spare });
+        }
+    }
+    let used = body(ui);
+    if used.is_positive() {
+        let size = if row { used.width() } else { used.height() };
+        if before.is_none_or(|b| (b - size).abs() > 0.5) {
+            ui.data_mut(|d| d.insert_temp(key, size));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// The size a widget is given along one direction, if it is given one.
+fn extent(size: Dim, room: f32) -> Option<f32> {
+    match size {
+        Dim::Fixed(v) => Some(v),
+        Dim::Fill if room.is_finite() && room > 1.0 => Some(room),
+        _ => None,
+    }
+}
+
+/// A widget with nothing inside it, in the size it was asked for. `body` is told the width and
+/// height it is to be, where one was set.
+fn sized_leaf(
+    ui: &mut Ui,
+    width: Dim,
+    height: Dim,
+    body: impl FnOnce(&mut Ui, Option<f32>, Option<f32>) -> Rect,
+) -> Rect {
+    let room = ui.available_size();
+    let (w, h) = (extent(width, room.x), extent(height, room.y));
+    if w.is_none() && h.is_none() {
+        return body(ui, None, None);
+    }
+    // A cell of the size, in which the widget stretches to fill whatever direction was set.
+    let layout = egui::Layout::top_down(egui::Align::Min)
+        .with_cross_justify(w.is_some())
+        .with_main_justify(h.is_some());
+    ui.allocate_ui_with_layout(
+        egui::vec2(w.unwrap_or(room.x), h.unwrap_or(room.y)),
+        layout,
+        |ui| {
+            ui.set_min_size(egui::vec2(w.unwrap_or(0.0), h.unwrap_or(0.0)));
+            body(ui, w, h)
+        },
+    )
+    .inner
+}
+
+/// Gives a layout's inside the size it was asked for.
+fn fit_inside(ui: &mut Ui, width: Dim, height: Dim) {
+    match width {
+        Dim::Fixed(w) => ui.set_width(w),
+        Dim::Fill => ui.set_min_width(ui.available_width()),
+        Dim::Natural => {}
+    }
+    match height {
+        Dim::Fixed(h) => ui.set_height(h),
+        Dim::Fill if ui.available_height().is_finite() => {
+            ui.set_min_height(ui.available_height());
+        }
+        _ => {}
+    }
+}
+
+/// Sets the gap between a layout's children.
+fn set_spacing(ui: &mut Ui, spacing: f32) {
+    ui.spacing_mut().item_spacing = egui::vec2(spacing, spacing);
+}
+
+/// A layout's padding, and its fill and border if it has them.
+fn framed(
+    ui: &mut Ui,
+    padding: Margin,
+    fill: Option<Color32>,
+    border: Option<(Color32, f32)>,
+    body: impl FnOnce(&mut Ui) -> Rect,
+) -> Rect {
+    let mut frame = Frame::NONE
+        .corner_radius(ui.visuals().widgets.noninteractive.corner_radius)
+        .inner_margin(padding);
+    if let Some(fill) = fill {
+        frame = frame.fill(fill);
+    }
+    if let Some((color, width)) = border {
+        frame = frame.stroke(Stroke::new(width, color));
+    }
+    frame.show(ui, body).response.rect
+}
+
+fn radius(points: f32) -> CornerRadius {
+    CornerRadius::same(points.round().clamp(0.0, 32.0) as u8)
+}
+
+/// Draws in a widget's own look. Text color, text size and rounding pass down to what is inside;
+/// a fill and a border are for a widget that has a body of its own (a layout paints a frame).
+fn styled(ui: &mut Ui, looks: &Looks, has_body: bool, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    ui.scope(|ui| {
+        let mut style = (**ui.style()).clone();
+        if let Some(c) = looks.text_color {
+            style.visuals.override_text_color = Some(c);
+            style.visuals.hyperlink_color = c;
+        }
+        if let Some(size) = looks.text_size {
+            // Body text takes the size; every other kind keeps its proportion to it.
+            let body_size = style
+                .text_styles
+                .get(&egui::TextStyle::Body)
+                .map_or(14.0, |f| f.size)
+                .max(1.0);
+            let ratio = size / body_size;
+            for font in style.text_styles.values_mut() {
+                font.size = (font.size * ratio).clamp(1.0, 400.0);
+            }
+        }
+        if let Some(r) = looks.rounding {
+            let r = radius(r);
+            let w = &mut style.visuals.widgets;
+            for state in [
+                &mut w.noninteractive,
+                &mut w.inactive,
+                &mut w.hovered,
+                &mut w.active,
+                &mut w.open,
+            ] {
+                state.corner_radius = r;
+            }
+        }
+        if has_body {
+            if let Some(fill) = looks.fill {
+                let text = style.visuals.text_color();
+                let hover = fill.lerp_to_gamma(text, 0.12);
+                let press = fill.lerp_to_gamma(text, 0.22);
+                let w = &mut style.visuals.widgets;
+                for (state, c) in [
+                    (&mut w.inactive, fill),
+                    (&mut w.hovered, hover),
+                    (&mut w.active, press),
+                    (&mut w.open, hover),
+                ] {
+                    state.bg_fill = c;
+                    state.weak_bg_fill = c;
+                }
+                style.visuals.extreme_bg_color = fill;
+            }
+            if let Some((color, width)) = looks.border {
+                let stroke = Stroke::new(width, color);
+                let w = &mut style.visuals.widgets;
+                for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+                    state.bg_stroke = stroke;
+                }
+            }
+        }
+        ui.set_style(style);
+        body(ui)
+    })
+    .inner
+}
+
+/// Black or white, whichever reads on `ground`.
+fn on(ground: Color32) -> Color32 {
+    let [r, g, b, _] = ground.to_array();
+    let luma = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    if luma > 150.0 {
+        Color32::from_gray(20)
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// Adds a font under a name of its own, with egui's fonts behind it for what it lacks.
+fn add_font(defs: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8], monospace: bool) {
+    let behind = if monospace {
+        egui::FontFamily::Monospace
+    } else {
+        egui::FontFamily::Proportional
+    };
+    let mut chain = vec![name.to_owned()];
+    chain.extend(defs.families.get(&behind).cloned().unwrap_or_default());
+    defs.font_data
+        .insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    defs.families.insert(egui::FontFamily::Name(name.into()), chain);
+}
+
+/// Whether egui has taken in the fonts `apply_theme` gave it. It takes them in a frame later.
+fn fonts_ready(ctx: &egui::Context, names: &[&str]) -> bool {
+    ctx.cumulative_pass_nr() > 0
+        && ctx.fonts(|f| {
+            names
+                .iter()
+                .all(|n| f.definitions().families.contains_key(&egui::FontFamily::Name((*n).into())))
+        })
+}

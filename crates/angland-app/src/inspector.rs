@@ -1,6 +1,6 @@
 //! The inspector: the selected widget's name and properties.
 
-use angland_model::{Align, Border, Flow, Prop, Sides, Size, Style, TextRole, Theme};
+use angland_model::{Align, Border, Flow, Kind, Prop, Sides, Size, Style, TextRole, Theme};
 use egui::{ComboBox, DragValue, Grid, Ui};
 
 use crate::app::App;
@@ -22,11 +22,26 @@ impl App {
             .parent_of(id)
             .and_then(|(parent, _)| self.doc.get(parent))
             .and_then(|p| p.widget.flow());
+        // Whether the parent places its children by Align (and if so, in a row): a row, a column or
+        // a group, but not a grid, a collapsing header or a scroll area.
+        let parent_places = self
+            .doc
+            .parent_of(id)
+            .and_then(|(parent, _)| self.doc.get(parent))
+            .and_then(|p| match p.widget.kind() {
+                Kind::Horizontal => Some(true),
+                Kind::Vertical | Kind::Group => Some(false),
+                _ => None,
+            });
         let theme_spacing = self.doc.theme.item_spacing;
         let theme = self.doc.theme.clone();
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };
+        let places = matches!(
+            node.widget.kind(),
+            Kind::Vertical | Kind::Horizontal | Kind::Group
+        );
 
         Grid::new("props")
             .num_columns(2)
@@ -133,16 +148,18 @@ impl App {
             .show(ui, |ui| {
                 size_row(ui, "Width", id.0, &mut node.layout.width);
                 size_row(ui, "Height", id.0, &mut node.layout.height);
-                // Across a vertical parent only: in a row or a grid there is nothing to align to.
-                if parent_flow == Some(Flow::Column) {
-                    ui.label("Align").on_hover_text(
-                        "Where it sits across its parent. It only shows when the parent is wider than it: give the parent a Fixed or Fill width.",
-                    );
+                // In a row, column or group only: a grid's cells have nothing to align to.
+                if let Some(row) = parent_places {
+                    ui.label("Align").on_hover_text(if row {
+                        "Where it sits up and down in its row, over what the row asks. It only shows when the row is taller than it."
+                    } else {
+                        "Where it sits across its column, over what the column asks. It only shows when the column is wider than it: give it a Fixed or Fill width."
+                    });
                     ComboBox::from_id_salt(("align", id.0))
-                        .selected_text(node.layout.align.name())
+                        .selected_text(node.layout.align.name_on(!row))
                         .show_ui(ui, |ui| {
                             for a in Align::ALL {
-                                ui.selectable_value(&mut node.layout.align, a, a.name());
+                                ui.selectable_value(&mut node.layout.align, a, a.name_on(!row));
                             }
                         });
                     ui.end_row();
@@ -154,6 +171,43 @@ impl App {
             });
         if parent_flow == Some(Flow::Grid) {
             ui.weak("In a grid, Fill is the same as Natural.");
+        }
+        if let Some(flow @ (Flow::Row | Flow::Column)) = node.widget.flow().filter(|_| places) {
+            let row = flow == Flow::Row;
+            ui.add_space(8.0);
+            ui.separator();
+            ui.strong("Content");
+            ui.weak("Where what is inside sits.");
+            ui.add_space(2.0);
+            Grid::new("content")
+                .num_columns(2)
+                .spacing([8.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label("Along").on_hover_text(if row {
+                        "Where the row's items sit as a group, left to right. It needs the row to be wider than them: give it a Fixed or Fill width."
+                    } else {
+                        "Where the column's items sit as a group, top to bottom. It needs the column to be taller than them: give it a Fixed or Fill height."
+                    });
+                    ComboBox::from_id_salt(("along", id.0))
+                        .selected_text(node.layout.content.along.name_on(row))
+                        .show_ui(ui, |ui| {
+                            for a in Align::ALL {
+                                ui.selectable_value(&mut node.layout.content.along, a, a.name_on(row));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label("Across").on_hover_text(
+                        "Where each item sits across the layout, unless it has an Align of its own.",
+                    );
+                    ComboBox::from_id_salt(("across", id.0))
+                        .selected_text(node.layout.content.across.name_on(!row))
+                        .show_ui(ui, |ui| {
+                            for a in Align::ALL {
+                                ui.selectable_value(&mut node.layout.content.across, a, a.name_on(!row));
+                            }
+                        });
+                    ui.end_row();
+                });
         }
 
         ui.add_space(8.0);
