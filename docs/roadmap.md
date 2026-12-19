@@ -36,6 +36,5 @@ boxes). Also missing: a screen test per file of a multi-file design (item 3).
 
 ## 8. Reaching other projects
 
-- Labels as translation keys, for programs that translate their text.
 - Other versions of egui: the generated code builds only with the one in `EGUI_VERSION`, which it
   says plainly; supporting more would mean testing every widget against each release.

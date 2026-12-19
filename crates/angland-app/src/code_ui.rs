@@ -81,6 +81,20 @@ impl App {
             }
             ui.add(edit);
         });
+        ui.horizontal(|ui| {
+            ui.label("Translate text with").on_hover_text(
+                "A function in your program, such as crate::translate, of type fn(&str) -> String. The code calls it with each text a user reads (labels, buttons, hints, titles, items), so the text written here is the key. Empty: the text is used as written.",
+            );
+            let valid = self.doc.translate_with.trim().is_empty()
+                || angland_model::is_type_path(self.doc.translate_with.trim());
+            let mut edit = egui::TextEdit::singleline(&mut self.doc.translate_with)
+                .hint_text("empty: text as written")
+                .desired_width(220.0);
+            if !valid {
+                edit = edit.text_color(ui.visuals().error_fg_color);
+            }
+            ui.add(edit);
+        });
         for w in &generated.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, w);
         }

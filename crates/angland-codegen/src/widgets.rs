@@ -97,7 +97,7 @@ pub(crate) fn floating(out: &mut Out, plan: &Plan, n: &Node) {
     out.line("ctx.set_global_style(style.clone());");
     match &n.widget {
         Widget::Window { title, .. } => {
-            out.open(&format!("egui::Window::new({})", lit(title)));
+            out.open(&format!("egui::Window::new({})", plan.text(title)));
             out.line(&format!(
                 ".id(egui::Id::new((\"angland-window\", {}u64)))",
                 n.id.0
@@ -274,7 +274,7 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
         Widget::Collapsing { title, open } => {
             out.open(&format!(
                 "let response = egui::CollapsingHeader::new({})",
-                lit(title)
+                plan.text(title)
             ));
             out.line(&format!(".id_salt({})", n.id.0));
             out.line(&format!(".default_open({open})"));
@@ -298,7 +298,7 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             for (i, page) in n.children.iter().enumerate() {
                 out.line(&format!(
                     "ui.selectable_value(&mut {field}, {i}, {});",
-                    lit(&page.name)
+                    plan.text(&page.name)
                 ));
             }
             out.close("});");
@@ -361,7 +361,7 @@ pub(crate) fn leaf(out: &mut Out, plan: &Plan, n: &Node, parent: Flow, width: Si
         out.open(&format!(
             "tooltip(ui, {}, {}, |ui| {{",
             n.id.0,
-            lit(&n.tooltip)
+            plan.text_ref(&n.tooltip)
         ));
     }
     body(out, plan, n, parent);
@@ -434,11 +434,11 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             }
             out.line(&format!(
                 "ui.label(egui::RichText::new({}).text_style(egui::TextStyle::{style}){marks}).rect",
-                lit(text)
+                plan.text(text)
             ));
         }
         Widget::Button { text, .. } => {
-            out.line(&format!("let response = ui.button({});", lit(text)));
+            out.line(&format!("let response = ui.button({});", plan.text(text)));
             if let Some(action) = plan.action(n.id) {
                 // A shortcut counts as a click, when the button is shown and not turned off.
                 let pressed = plan.shortcut(n.id).map_or(String::new(), |s| {
@@ -462,7 +462,7 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
                 "let mut edit = egui::TextEdit::{kind}(&mut {field});"
             ));
             if !hint.is_empty() {
-                out.line(&format!("edit = edit.hint_text({});", lit(hint)));
+                out.line(&format!("edit = edit.hint_text({});", plan.text(hint)));
             }
             out.line("if let Some(w) = w {");
             out.line("    edit = edit.desired_width(w);");
@@ -473,7 +473,10 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             out.line("ui.add(edit).rect");
         }
         Widget::Checkbox { text, .. } => {
-            out.line(&format!("ui.checkbox(&mut {field}, {}).rect", lit(text)));
+            out.line(&format!(
+                "ui.checkbox(&mut {field}, {}).rect",
+                plan.text(text)
+            ));
         }
         Widget::Image { image } => match plan.image(image) {
             Some((path, len)) => {
@@ -495,13 +498,13 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             if url.starts_with("https://") || url.starts_with("http://") {
                 out.line(&format!(
                     "ui.hyperlink_to({}, {}).rect",
-                    lit(text),
+                    plan.text(text),
                     lit(url)
                 ));
             } else {
                 out.line(&format!(
                     "ui.label(egui::RichText::new({}).underline()).on_hover_text(\"Not a web address\").rect",
-                    lit(text)
+                    plan.text(text)
                 ));
             }
         }
@@ -557,14 +560,18 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             out.line("let mut combo = egui::ComboBox::from_id_salt(");
             out.line(&format!("    {},", n.id.0));
             out.line(&format!(
-                ").selected_text(ITEMS.get({value}).copied().unwrap_or(\"\"));"
+                ").selected_text({});",
+                plan.translated(&format!("ITEMS.get({value}).copied().unwrap_or(\"\")"))
             ));
             out.line("if let Some(w) = w {");
             out.line("    combo = combo.width(w);");
             out.line("}");
             out.open("let response = combo.show_ui(ui, |ui| {");
             out.open("for (i, item) in ITEMS.iter().enumerate() {");
-            out.line(&format!("ui.selectable_value(&mut {value}, i, *item);"));
+            out.line(&format!(
+                "ui.selectable_value(&mut {value}, i, {});",
+                plan.translated("*item")
+            ));
             out.close("}");
             out.close("});");
             choice_write_back(out, plan, n, &field);
@@ -578,7 +585,10 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             let value = choice_value(out, plan, n, options, &field);
             out.open("let radios = |ui: &mut Ui| {");
             out.open("for (i, item) in ITEMS.iter().enumerate() {");
-            out.line(&format!("ui.radio_value(&mut {value}, i, *item);"));
+            out.line(&format!(
+                "ui.radio_value(&mut {value}, i, {});",
+                plan.translated("*item")
+            ));
             out.close("}");
             out.close("};");
             let call = if *horizontal {

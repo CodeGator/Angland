@@ -33,6 +33,25 @@ pub fn draw_custom<S>(ui: &mut egui::Ui, _state: &mut S) {
     );
 }
 
+std::thread_local! {
+    /// The texts `translate` was asked for, on this thread.
+    static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The program's translate function for `samples/translated.frx`: it answers each text as it is
+/// (so the generated code draws what the designer does) and remembers what it was asked.
+#[must_use]
+pub fn translate(text: &str) -> String {
+    ASKED.with(|a| a.borrow_mut().push(text.to_owned()));
+    text.to_owned()
+}
+
+/// What `translate` has been asked for on this thread, and forgets it.
+#[must_use]
+pub fn take_asked() -> Vec<String> {
+    ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
 /// An enum of the program's own, kept by a combo box in `samples/own-types.frx`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {

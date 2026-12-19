@@ -176,6 +176,11 @@ pub struct Document {
     /// generated code makes a `State` of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub root_type: String,
+    /// The program's function that turns the text of a widget into the user's language, such as
+    /// `crate::translate`, of type `fn(&str) -> String`. Generated code calls it with each text
+    /// the user reads, so the text written in the designer is the key. Empty: text is used as it is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub translate_with: String,
     /// Pictures kept in the document, for image widgets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<EmbeddedImage>,
@@ -199,6 +204,7 @@ impl Document {
             version: FORMAT_VERSION,
             theme: Theme::default(),
             root_type: String::new(),
+            translate_with: String::new(),
             images: Vec::new(),
             root: Node {
                 id: NodeId(0),
@@ -1091,17 +1097,21 @@ mod tests {
         );
 
         doc.root_type = "crate::Settings".into();
+        doc.translate_with = "crate::translate".into();
         if let Some(Widget::Slider { number, .. }) = doc.get_mut(id).map(|n| &mut n.widget) {
             *number = crate::NumberType::U8;
         }
         let text = doc.to_ron().unwrap();
         assert!(
-            text.contains("root_type") && text.contains("number: U8"),
+            text.contains("root_type")
+                && text.contains("number: U8")
+                && text.contains("translate_with"),
             "{text}"
         );
         assert_eq!(Document::from_ron(&text).unwrap(), doc);
         // A file from before these existed still opens.
         assert_eq!(Document::from_ron(&plain).unwrap().root_type, "");
+        assert!(!plain.contains("translate_with"));
     }
 
     #[test]

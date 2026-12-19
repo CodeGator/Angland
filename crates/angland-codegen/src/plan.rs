@@ -76,6 +76,8 @@ pub(crate) struct Plan {
     pub(crate) warnings: Vec<String>,
     /// The type the bindings are fields of, when the document names one.
     root: Option<String>,
+    /// The program's function that translates the text the user reads, when the document names one.
+    translate: Option<String>,
     /// For each choice widget that keeps an enum of the program's own: its type and the variant
     /// of each item.
     enums: HashMap<NodeId, (String, Vec<String>)>,
@@ -217,6 +219,7 @@ impl Plan {
             functions: HashMap::new(),
             warnings: Vec::new(),
             root: None,
+            translate: None,
             enums: HashMap::new(),
             place: HashMap::new(),
             prelude: HashMap::new(),
@@ -235,6 +238,16 @@ impl Plan {
                 plan.warnings.push(format!(
                     "The root type \"{}\" is not a path to a type (such as crate::Settings), so the code makes a State of its own.",
                     doc.root_type
+                ));
+            }
+        }
+        if !doc.translate_with.trim().is_empty() {
+            if is_type_path(doc.translate_with.trim()) {
+                plan.translate = Some(doc.translate_with.trim().to_owned());
+            } else {
+                plan.warnings.push(format!(
+                    "The translate function \"{}\" is not a path to a function (such as crate::translate), so the text is used as written.",
+                    doc.translate_with
                 ));
             }
         }
@@ -695,6 +708,29 @@ impl Plan {
     /// Where a picture is written and how big it is, by its name.
     pub(crate) fn image(&self, name: &str) -> Option<&(String, usize)> {
         self.images.get(name)
+    }
+
+    /// Rust for a text the user reads: the literal, or the program's translate function called on it.
+    pub(crate) fn text(&self, text: &str) -> String {
+        self.translated(&crate::lit(text))
+    }
+
+    /// Like [`text`](Self::text), as a `&str`: a translated text is a `String`, so it is borrowed.
+    pub(crate) fn text_ref(&self, text: &str) -> String {
+        let t = self.text(text);
+        if self.translate.is_some() {
+            format!("&{t}")
+        } else {
+            t
+        }
+    }
+
+    /// Rust for `expr`, a `&str`, translated when the document names a function to do it.
+    pub(crate) fn translated(&self, expr: &str) -> String {
+        match &self.translate {
+            Some(f) => format!("{f}({expr})"),
+            None => expr.to_owned(),
+        }
     }
 
     /// What the program's own type is called, when the bindings are fields of one.

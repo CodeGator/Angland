@@ -806,6 +806,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_text_the_user_reads_goes_through_the_translate_function_when_there_is_one() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        for (at, kind) in [
+            Kind::Label,
+            Kind::Button,
+            Kind::Checkbox,
+            Kind::TextEdit,
+            Kind::Hyperlink,
+            Kind::Collapsing,
+            Kind::Window,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut node = doc.create(kind);
+            node.tooltip = "Tip".into();
+            doc.insert(root, at, node).unwrap();
+        }
+        let plain = generate(&doc, FONTS).code;
+        assert!(!plain.contains("translate"), "nothing asked for");
+        doc.translate_with = "crate::i18n::tr".into();
+        let g = generate(&doc, FONTS);
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        for want in [
+            "ui.button(crate::i18n::tr(\"Button\"))",
+            "RichText::new(crate::i18n::tr(\"Label\"))",
+            "tooltip(ui, ",
+            "&crate::i18n::tr(\"Tip\")",
+            "ui.checkbox(&mut ",
+            "crate::i18n::tr(\"Check box\")",
+            "egui::CollapsingHeader::new(crate::i18n::tr(",
+            "egui::Window::new(crate::i18n::tr(",
+            "hyperlink_to(crate::i18n::tr(",
+        ] {
+            assert!(
+                g.code.contains(want),
+                "{want}
+{}",
+                g.code
+            );
+        }
+        // Something that is not a path is refused, and the text stays as written.
+        doc.translate_with = "tr(".into();
+        let g = generate(&doc, FONTS);
+        assert!(g.warnings.iter().any(|w| w.contains("translate")));
+        assert!(!g.code.contains("tr("));
+    }
+
     /// A combo box bound to `binding`, keeping `enum_type` when given.
     fn choice(binding: &str, enum_type: &str, variants: &[&str]) -> Document {
         with(Kind::ComboBox, |w| {

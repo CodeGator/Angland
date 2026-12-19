@@ -99,6 +99,12 @@ quotes; git has those.
   theme); egui's Copy/Cut/Paste events, and Edit > Paste asks with `RequestPaste`; pasted after the
   selected widget or inside the selected layout, with new ids, all or nothing. **Not tried by hand:** the
   clipboard in a browser, and Edit > Paste.
+- **Translation (roadmap 8, done):** `Document::translate_with` (a path such as `crate::translate`,
+  `fn(&str) -> String`, set in the Code tab) makes generated code call it on every text the user reads
+  (labels, buttons, checkbox, hint, link, tab pages, titles, tooltips, combo and radio items); the text
+  written in the designer is the key, and the designer and Preview show it as written. Not translated:
+  the "Not a web address" note and Custom widgets' own text. `samples/translated.frx` is compiled by
+  `angland-codegen-check`.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

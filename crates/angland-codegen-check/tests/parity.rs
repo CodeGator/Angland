@@ -89,6 +89,7 @@ fn every_sample_was_generated_and_compiled() {
         "bindings",
         "own_types",
         "rows",
+        "translated",
         "custom",
         "everything",
         "plain",
@@ -180,6 +181,24 @@ fn show_the_differences() {
             );
         }
     }
+}
+
+#[test]
+fn generated_text_goes_through_the_programs_translate_function() {
+    use angland_codegen_check::{take_asked, translate};
+    let _ = translate("clear");
+    let _ = take_asked();
+    let _ = run("translated", &Context::default(), SCREEN, 3);
+    let asked = take_asked();
+    // Labels, a combo box's items, a radio group's, a section title and buttons, as written.
+    for text in [
+        "Settings", "Volume", "Apply", "Close", "System", "More", "Low",
+    ] {
+        assert!(asked.iter().any(|a| a == text), "{text} in {asked:?}");
+    }
+    // A document that names no function never calls it.
+    let _ = run("controls", &Context::default(), SCREEN, 3);
+    assert!(take_asked().is_empty());
 }
 
 /// What `samples/rows.frx` generated draws for a list the program has: how much room, and how
