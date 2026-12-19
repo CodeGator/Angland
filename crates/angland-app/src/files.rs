@@ -23,6 +23,8 @@ pub(crate) enum Event {
     },
     /// A font file was picked and read.
     FontOpened { file_name: String, bytes: Vec<u8> },
+    /// The user closed the save dialog without saving.
+    SaveCancelled,
     /// Something went wrong; the text says what, for the user.
     Failed(String),
 }
@@ -37,6 +39,12 @@ impl Files {
     pub(crate) fn new() -> Self {
         let (tx, rx) = channel();
         Self { tx, rx }
+    }
+
+    /// A way to put an answer in by hand, for tests.
+    #[cfg(test)]
+    pub(crate) fn tx_for_tests(&self) -> &Sender<Event> {
+        &self.tx
     }
 
     /// The answers that have come in since the last call.
@@ -100,6 +108,8 @@ impl Files {
                 .save_file()
                 .await
             else {
+                let _ = tx.send(Event::SaveCancelled);
+                ctx.request_repaint();
                 return;
             };
             let event = match file.write(text.as_bytes()).await {

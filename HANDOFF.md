@@ -45,7 +45,9 @@ quotes; git has those.
 ## Open work
 
 - Rust code generation (a second backend over the same model; its own crate when it starts).
-- A warning before closing or opening over unsaved changes.
+- The unsaved-changes question covers New, Open and the window's close button (`Leave` in
+  `app.rs`; Save waits for the save, then goes on). Not in the browser: closing the tab is unguarded
+  (would need a `beforeunload` handler). Not yet seen by the owner.
 - More widgets: side/top/bottom panels, images, color picker, tables, tabs, menus.
 - An icon, and an installer if it is ever distributed.
 
