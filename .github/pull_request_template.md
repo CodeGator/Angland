@@ -1,4 +1,4 @@
-<!-- The base branch should be the current version branch (such as 0.9.0), not main. -->
+<!-- The base branch should be the current version branch (such as 0.1.0), not main. -->
 
 ## What this changes, and why
 
