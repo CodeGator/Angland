@@ -2,38 +2,55 @@
 
 use std::collections::HashMap;
 
-use angland_model::{Document, Node, NodeId, Widget};
+use angland_model::{
+    Document, Node, NodeId, NumberType, Widget, is_binding_path, is_type_path, is_variant_name,
+};
 
 use crate::names::{Unique, camel, snake};
 use crate::{Out, fl};
 
 /// What a value is, which decides its Rust type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Ty {
     Text,
     Flag,
-    Number,
+    Number(NumberType),
     Choice,
+    /// One of the program's own enums, by the path to its type.
+    Enum(String),
 }
 
 impl Ty {
-    fn rust(self) -> &'static str {
+    fn rust(&self) -> String {
         match self {
-            Ty::Text => "String",
-            Ty::Flag => "bool",
-            Ty::Number => "f32",
-            Ty::Choice => "usize",
+            Ty::Text => "String".to_owned(),
+            Ty::Flag => "bool".to_owned(),
+            Ty::Number(t) => t.rust().to_owned(),
+            Ty::Choice => "usize".to_owned(),
+            Ty::Enum(path) => path.clone(),
         }
     }
 
-    fn suffix(self) -> &'static str {
+    fn suffix(&self) -> String {
         match self {
-            Ty::Text => "text",
-            Ty::Flag => "flag",
-            Ty::Number => "number",
-            Ty::Choice => "choice",
+            Ty::Text => "text".to_owned(),
+            Ty::Flag => "flag".to_owned(),
+            Ty::Number(t) => t.rust().to_owned(),
+            Ty::Choice | Ty::Enum(_) => "choice".to_owned(),
         }
     }
+}
+
+/// A number as a literal of `t`: a fraction for a float, and for a whole-number type the nearest
+/// whole number that fits.
+pub(crate) fn number_literal(v: f32, t: NumberType) -> String {
+    if t.is_float() {
+        return fl(v);
+    }
+    let (lo, hi) = t.whole_range();
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = if v.is_finite() { v.round() as i64 } else { 0 };
+    whole.clamp(lo, hi).to_string()
 }
 
 struct Field {
@@ -52,6 +69,15 @@ pub(crate) struct Plan {
     node_action: HashMap<NodeId, String>,
     functions: HashMap<NodeId, String>,
     pub(crate) warnings: Vec<String>,
+    /// The type the bindings are fields of, when the document names one.
+    root: Option<String>,
+    /// For each choice widget that keeps an enum of the program's own: its type and the variant
+    /// of each item.
+    enums: HashMap<NodeId, (String, Vec<String>)>,
+    /// Where each widget's value is: a place in the state, or a variable of its own.
+    place: HashMap<NodeId, String>,
+    /// The line that makes a widget's own variable, for a widget with no field to keep its value in.
+    prelude: HashMap<NodeId, String>,
 }
 
 /// The range a slider or drag value runs over, never empty, whatever was typed.
@@ -68,7 +94,11 @@ pub(crate) fn limits(min: f32, max: f32) -> (f32, f32) {
 
 /// What a widget keeps in the state: its kind of value, the name it was bound to and where it
 /// starts.
-fn value_of(widget: &Widget) -> Option<(Ty, &str, String)> {
+fn value_of<'a>(
+    n: &'a Node,
+    enums: &HashMap<NodeId, (String, Vec<String>)>,
+) -> Option<(Ty, &'a str, String)> {
+    let widget = &n.widget;
     Some(match widget {
         Widget::TextEdit { binding, .. } => (Ty::Text, binding, "String::new()".to_owned()),
         Widget::Checkbox { binding, .. } => (Ty::Flag, binding, "false".to_owned()),
@@ -77,6 +107,7 @@ fn value_of(widget: &Widget) -> Option<(Ty, &str, String)> {
             min,
             max,
             value,
+            number,
             ..
         }
         | Widget::DragValue {
@@ -84,6 +115,7 @@ fn value_of(widget: &Widget) -> Option<(Ty, &str, String)> {
             min,
             max,
             value,
+            number,
             ..
         } => {
             let (lo, hi) = limits(*min, *max);
@@ -92,30 +124,37 @@ fn value_of(widget: &Widget) -> Option<(Ty, &str, String)> {
             } else {
                 lo
             };
-            (Ty::Number, binding, fl(v))
+            (Ty::Number(*number), binding, number_literal(v, *number))
         }
         Widget::ComboBox {
             binding,
             options,
             selected,
+            ..
         }
         | Widget::RadioGroup {
             binding,
             options,
             selected,
             ..
-        } => (
-            Ty::Choice,
-            binding,
-            (*selected).min(options.len().saturating_sub(1)).to_string(),
-        ),
+        } => {
+            let at = (*selected).min(options.len().saturating_sub(1));
+            match enums.get(&n.id) {
+                Some((ty, variants)) => (
+                    Ty::Enum(ty.clone()),
+                    binding,
+                    format!("{ty}::{}", variants[at]),
+                ),
+                None => (Ty::Choice, binding, at.to_string()),
+            }
+        }
         Widget::ProgressBar { binding, value, .. } => {
             let v = if value.is_finite() {
                 value.clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            (Ty::Number, binding, fl(v))
+            (Ty::Number(NumberType::F32), binding, fl(v))
         }
         _ => return None,
     })
@@ -139,20 +178,41 @@ impl Plan {
             node_action: HashMap::new(),
             functions: HashMap::new(),
             warnings: Vec::new(),
+            root: None,
+            enums: HashMap::new(),
+            place: HashMap::new(),
+            prelude: HashMap::new(),
         };
+
+        if !doc.root_type.trim().is_empty() {
+            if is_type_path(doc.root_type.trim()) {
+                plan.root = Some(doc.root_type.trim().to_owned());
+            } else {
+                plan.warnings.push(format!(
+                    "The root type \"{}\" is not a path to a type (such as crate::Settings), so the code makes a State of its own.",
+                    doc.root_type
+                ));
+            }
+        }
+        plan.find_enums(&all);
+        if plan.root.is_some() {
+            plan.plan_paths(&all);
+            plan.plan_names(&all);
+            return plan;
+        }
 
         // Fields. Names the user chose come first, so that one made up from a widget's name never
         // takes what a binding asked for.
         let mut taken = Unique::default();
         let mut by_binding: HashMap<(String, Ty), String> = HashMap::new();
         for (order, n) in all.iter().enumerate() {
-            let Some((ty, binding, init)) = value_of(&n.widget) else {
+            let Some((ty, binding, init)) = value_of(n, &plan.enums) else {
                 continue;
             };
             if binding.trim().is_empty() {
                 continue;
             }
-            if let Some(name) = by_binding.get(&(binding.to_owned(), ty)) {
+            if let Some(name) = by_binding.get(&(binding.to_owned(), ty.clone())) {
                 plan.node_field.insert(n.id, name.clone());
                 continue;
             }
@@ -168,7 +228,7 @@ impl Plan {
                 base
             };
             let name = taken.take(&wanted);
-            by_binding.insert((binding.to_owned(), ty), name.clone());
+            by_binding.insert((binding.to_owned(), ty.clone()), name.clone());
             plan.node_field.insert(n.id, name.clone());
             plan.fields.push(Field {
                 name,
@@ -178,7 +238,7 @@ impl Plan {
             });
         }
         for (order, n) in all.iter().enumerate() {
-            let Some((ty, binding, init)) = value_of(&n.widget) else {
+            let Some((ty, binding, init)) = value_of(n, &plan.enums) else {
                 continue;
             };
             if !binding.trim().is_empty() {
@@ -195,8 +255,72 @@ impl Plan {
         }
         plan.fields.sort_by_key(|f| f.order);
 
+        plan.plan_names(&all);
+        plan
+    }
+
+    /// Finds the choice widgets that keep one of the program's own enums, and says about those
+    /// that name one wrongly (they keep the number of the item instead).
+    fn find_enums(&mut self, all: &[&Node]) {
+        for n in all {
+            let (Widget::ComboBox {
+                options,
+                enum_type,
+                variants,
+                ..
+            }
+            | Widget::RadioGroup {
+                options,
+                enum_type,
+                variants,
+                ..
+            }) = &n.widget
+            else {
+                continue;
+            };
+            let enum_type = enum_type.trim();
+            if enum_type.is_empty() {
+                continue;
+            }
+            let variants: Vec<String> = variants.iter().map(|v| v.trim().to_owned()).collect();
+            let problem = if !is_type_path(enum_type) {
+                Some(format!("\"{enum_type}\" is not a path to a type"))
+            } else if options.is_empty() {
+                Some("it has no items".to_owned())
+            } else if variants.len() != options.len() {
+                Some(format!(
+                    "it has {} items and {} variants",
+                    options.len(),
+                    variants.len()
+                ))
+            } else {
+                variants
+                    .iter()
+                    .find(|v| !is_variant_name(v))
+                    .map(|bad| format!("\"{bad}\" is not the name of a variant"))
+            };
+            match problem {
+                Some(problem) => self.warnings.push(format!(
+                    "The choice \"{}\" keeps the number of the item, not an enum: {problem}.",
+                    n.name
+                )),
+                None => {
+                    self.enums.insert(n.id, (enum_type.to_owned(), variants));
+                }
+            }
+        }
+    }
+
+    /// What a choice widget keeps, when it is one of the program's own enums: the type, and the
+    /// variant of each item.
+    pub(crate) fn enum_of(&self, id: NodeId) -> Option<(&str, &[String])> {
+        self.enums.get(&id).map(|(t, v)| (t.as_str(), v.as_slice()))
+    }
+
+    /// The names of the actions and of the functions that draw each node.
+    fn plan_names(&mut self, all: &[&Node]) {
         // Actions.
-        for n in &all {
+        for n in all {
             let Widget::Button { action, .. } = &n.widget else {
                 continue;
             };
@@ -205,12 +329,12 @@ impl Plan {
             }
             match camel(action) {
                 Some(variant) => {
-                    if !plan.actions.contains(&variant) {
-                        plan.actions.push(variant.clone());
+                    if !self.actions.contains(&variant) {
+                        self.actions.push(variant.clone());
                     }
-                    plan.node_action.insert(n.id, variant);
+                    self.node_action.insert(n.id, variant);
                 }
-                None => plan.warnings.push(format!(
+                None => self.warnings.push(format!(
                     "The action \"{action}\" has no letters or digits, so the button \"{}\" raises nothing.",
                     n.name
                 )),
@@ -219,16 +343,86 @@ impl Plan {
 
         // Functions: one for each node, named after it.
         let mut functions = Unique::default();
-        for n in &all {
+        for n in all {
             let name = functions.take(&format!("draw_{}", snake(&n.name, "widget")));
-            plan.functions.insert(n.id, name);
+            self.functions.insert(n.id, name);
         }
-        plan
     }
 
-    /// The field a widget's value is kept in.
-    pub(crate) fn field(&self, id: NodeId) -> &str {
-        self.node_field.get(&id).map_or("value", String::as_str)
+    /// Where each widget's value is when the bindings are fields of a type of the program's own:
+    /// the path the binding says. A widget with no usable binding gets a variable of its own, which
+    /// draws but keeps nothing between frames.
+    fn plan_paths(&mut self, all: &[&Node]) {
+        let mut types: HashMap<String, (String, String)> = HashMap::new();
+        let mut unbound = Unique::default();
+        for n in all {
+            let Some((ty, binding, init)) = value_of(n, &self.enums) else {
+                continue;
+            };
+            let binding = binding.trim();
+            if is_binding_path(binding) {
+                match types.get(binding) {
+                    Some((other, first)) if *other != ty.rust() => self.warnings.push(format!(
+                        "The binding \"{binding}\" is a {other} for \"{first}\" and a {} for \"{}\"; one of them will not compile.",
+                        ty.rust(),
+                        n.name
+                    )),
+                    Some(_) => {}
+                    None => {
+                        types.insert(binding.to_owned(), (ty.rust(), n.name.clone()));
+                    }
+                }
+                self.place.insert(n.id, format!("state.{binding}"));
+                continue;
+            }
+            self.warnings.push(if binding.is_empty() {
+                format!(
+                    "The {} \"{}\" has no binding, so what is typed or chosen in it is not kept.",
+                    n.widget.kind().name().to_lowercase(),
+                    n.name
+                )
+            } else {
+                format!(
+                    "The binding \"{binding}\" of \"{}\" is not a path of fields (such as account.name), so what is typed or chosen in it is not kept.",
+                    n.name
+                )
+            });
+            let var = unbound.take(&format!("own_{}", snake(&n.name, "value")));
+            self.prelude
+                .insert(n.id, format!("let mut {var}: {} = {init};", ty.rust()));
+            self.place.insert(n.id, var);
+        }
+        // `account` and `account.name` can't both be values.
+        let mut paths: Vec<&String> = types.keys().collect();
+        paths.sort();
+        for p in &paths {
+            if let Some(longer) = paths.iter().find(|q| q.starts_with(&format!("{p}."))) {
+                self.warnings.push(format!(
+                    "The binding \"{p}\" is a value, and \"{longer}\" is a field inside it; one of them will not compile."
+                ));
+            }
+        }
+    }
+
+    /// The place a widget's value is read and written: a field of the state, or a variable.
+    pub(crate) fn place(&self, id: NodeId) -> String {
+        if let Some(p) = self.place.get(&id) {
+            return p.clone();
+        }
+        format!(
+            "state.{}",
+            self.node_field.get(&id).map_or("value", String::as_str)
+        )
+    }
+
+    /// The line that makes the variable of a widget that has no field, if it needs one.
+    pub(crate) fn prelude(&self, id: NodeId) -> Option<&str> {
+        self.prelude.get(&id).map(String::as_str)
+    }
+
+    /// What the program's own type is called, when the bindings are fields of one.
+    pub(crate) fn root(&self) -> Option<&str> {
+        self.root.as_deref()
     }
 
     /// The variant a button raises, if it raises one.
@@ -244,6 +438,14 @@ impl Plan {
     }
 
     pub(crate) fn emit_state(&self, out: &mut Out) {
+        if let Some(root) = &self.root {
+            out.line(
+                "/// The type the widgets' values are fields of: your own, named in the design.",
+            );
+            out.line(&format!("pub use {root} as State;"));
+            out.line("");
+            return;
+        }
         out.line("/// The values the widgets keep. Read and set them from your program.");
         out.line("#[derive(Clone, Debug)]");
         out.open("pub struct State {");

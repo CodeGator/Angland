@@ -2,9 +2,57 @@
 //!
 //! Nothing here is for use outside this repository's tests.
 
-#![allow(clippy::missing_panics_doc)]
+#![allow(clippy::missing_panics_doc, missing_docs)]
 
 include!(concat!(env!("OUT_DIR"), "/all.rs"));
+
+/// An enum of the program's own, kept by a combo box in `samples/own-types.ron`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+    Auto,
+}
+
+/// An enum kept by a radio group in the same sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    Low,
+    High,
+}
+
+/// The account part of [`Settings`].
+#[derive(Default)]
+pub struct Account {
+    pub name: String,
+    pub subscribed: bool,
+}
+
+/// A program's own type, which `samples/own-types.ron` binds its widgets to. Its starting values
+/// are the ones that sample's widgets start with, so the designer and the generated code draw the
+/// same thing.
+pub struct Settings {
+    pub account: Account,
+    pub volume: u8,
+    pub retries: i32,
+    pub theme: Theme,
+    pub quality: Quality,
+    pub progress: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            account: Account::default(),
+            volume: 50,
+            retries: 3,
+            theme: Theme::Light,
+            quality: Quality::High,
+            progress: 0.25,
+        }
+    }
+}
 
 /// What a run drew, to compare: how much room, and where each thing was painted on the last frame.
 pub struct Drawn {

@@ -28,7 +28,7 @@ quotes; git has those.
   colors, text sizes, fonts, gap, button padding, rounding), edited in the right panel's Theme tab
   and applied by `angland-runtime/src/theme.rs` only inside `show()`'s scope, so the designer keeps
   its own look. Layout `spacing` is `Option` (None = theme's); labels have a text role. Fonts: Inter
-  and JetBrains Mono are bundled (OFL, `angland-runtime/fonts/`); imported .ttf/.otf are embedded in
+  and JetBrains Mono are bundled (OFL, `angland-model/fonts/`); imported .ttf/.otf are embedded in
   the file as base64 (checked with skrifa; 12 MB cap). Traps: egui panics on an unbound named font
   family, so `family_for` falls back until egui has it (a frame after `set_fonts`); fonts are
   global to egui, the style is not. Step 3 is in: each node has a `Style` (`angland-model/src/style.rs`,
@@ -44,7 +44,20 @@ quotes; git has those.
   browser a zip), Copy as Rust. Export refuses to overwrite a `ui.rs` without the Angland header.
   The renderer's wrappers are written twice (render.rs and codegen `support.rs.txt`): keep them in
   step; `angland-codegen-check` compiles every sample and compares used room with the designer.
-  Not checked: clicks, per-widget rects, the browser zip download by hand. Not yet seen by owner.
+  Not checked: clicks, the browser zip download by hand. Not yet seen by owner.
+- **Own types (roadmap 2):** `Document::root_type` (e.g. `crate::Settings`, set in the Code view)
+  makes bindings paths of fields (`account.name`); generated code then has `pub use <root> as
+  State;` and no struct of its own. A widget with no valid binding keeps its value in a local and
+  warns. Slider/DragValue have a `number` type (f32 default; shown as whole numbers in the preview
+  for integer types). Same path with two types only warns (the user's compiler will object).
+  A ComboBox/RadioGroup can name an `enum_type` and a variant per item (Copy + PartialEq enum);
+  invalid names warn and fall back to a `usize`. `samples/own-types.ron` is compiled in parity.
+- **`angland-cli`** (roadmap 1): `generate <ron> -o <rs> [--check]`, exit 0/1 (stale)/2. Binary
+  is `angland-cli`, not `angland`, which is the designer. It needs no egui (the bundled fonts live
+  in `angland-model`). Export in the designer and the CLI both call `angland_codegen::files`.
+  `angland-build` (`generate(design, output)` for build.rs) writes a file under `src/`, not into OUT_DIR, because the generated file's `#![allow]` can't be
+  `include!`d. The release workflow now puts `angland-cli.exe` in the portable zip (untested until
+  a release). Generated files should be checked in or generated in CI; `--check` is for CI.
 - Widgets in 0.1.0 (19): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
   Progress bar, Spinner, Separator, Spacer. `samples/controls.ron` uses most of them. Not yet seen
@@ -55,6 +68,8 @@ quotes; git has those.
 - The unsaved-changes question covers New, Open and the window's close button (`Leave` in
   `app.rs`; Save waits for the save, then goes on). Not in the browser: closing the tab is unguarded
   (would need a `beforeunload` handler). Not yet seen by the owner.
+- `docs/roadmap.md` lists what to build next, in order (1 and 2 are done except as noted above;
+  next is 3, a slot for the user's own widgets).
 - More widgets: side/top/bottom panels, images, color picker, tables, tabs, menus.
 - An icon, and an installer if it is ever distributed.
 
@@ -62,7 +77,8 @@ quotes; git has those.
 
 - **Layout:** virtual workspace under `crates/` (as Dunbrec) plus `xtask`. Crates:
   `angland-model` (tree, RON, undo; no egui), `angland-runtime` (draws a document, finds drop
-  places), `angland-codegen` (document to Rust), `angland-codegen-check` (tests only),
+  places), `angland-codegen` (document to Rust), `angland-cli` (generate from a terminal),
+  `angland-codegen-check` (tests only),
   `angland-app` (the designer; native and browser).
 - **Licence:** GPL-3.0-or-later for everything, by the owner's choice. (Offered and not chosen:
   a permissive licence for the model and runtime crates.)
@@ -74,6 +90,10 @@ quotes; git has those.
   result.
 - **Browser:** the whole designer runs in the browser. There, "Save" is a download and "Open" an
   upload (`rfd`'s async dialogs); there are no file paths.
+- **About window** (Help > About Angland, `angland-app/src/about.rs`) is Dunbrec's, adapted. Its
+  Open Source tab is made by `angland-app/build.rs` from `Cargo.lock` and the packages in the
+  local Cargo registry; Contributors reads `CONTRIBUTORS.md`; the repo link
+  (github.com/CodeGator/Angland) is a guess until there is a remote.
 - **Layouts only, no free positioning:** egui lays widgets out in flow; the designer follows that.
 - American spelling in the interface is not yet decided.
 

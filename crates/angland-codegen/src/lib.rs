@@ -8,6 +8,8 @@
 //! It is the same drawing as `angland-runtime`'s, written out: `angland-codegen-check` builds the
 //! samples both ways and compares them.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod files;
 mod names;
 mod plan;
 mod theme;
@@ -56,7 +58,13 @@ pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
     out.line("//");
     out.line("//     mod ui; // this file, with its fonts/ folder beside it");
     out.line("//");
-    out.line("//     let mut state = ui::State::default();");
+    if let Some(root) = plan.root() {
+        out.line(&format!(
+            "//     let mut state: {root} = ...; // yours: the widgets' values are its fields"
+        ));
+    } else {
+        out.line("//     let mut state = ui::State::default();");
+    }
     out.line("//     // every frame, before drawing (it does nothing once the theme is in place):");
     out.line("//     ui::apply_theme(ctx);");
     out.line("//     for action in ui::show(ui, &mut state) {");
@@ -474,5 +482,172 @@ mod tests {
     fn the_same_document_makes_the_same_code() {
         let doc = with(Kind::Label, |_| {});
         assert_eq!(generate(&doc, FONTS), generate(&doc, FONTS));
+    }
+
+    /// A document whose bindings are fields of `crate::Settings`, with a widget for each binding.
+    fn owned(bindings: &[(&str, Kind)]) -> Document {
+        let mut doc = Document::new();
+        doc.root_type = "crate::Settings".into();
+        let root = doc.root.id;
+        for (at, (binding, kind)) in bindings.iter().enumerate() {
+            let mut node = doc.create(*kind);
+            match &mut node.widget {
+                Widget::TextEdit { binding: b, .. }
+                | Widget::Checkbox { binding: b, .. }
+                | Widget::Slider { binding: b, .. }
+                | Widget::DragValue { binding: b, .. } => *b = (*binding).into(),
+                _ => {}
+            }
+            doc.insert(root, at, node).unwrap();
+        }
+        doc
+    }
+
+    #[test]
+    fn bindings_become_fields_of_the_programs_own_type() {
+        let doc = owned(&[
+            ("account.name", Kind::TextEdit),
+            ("subscribed", Kind::Checkbox),
+        ]);
+        let g = generate(&doc, FONTS);
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        assert!(g.code.contains("pub use crate::Settings as State;"));
+        assert!(!g.code.contains("pub struct State"), "no State of its own");
+        assert!(g.code.contains("&mut state.account.name"));
+        assert!(g.code.contains("&mut state.subscribed"));
+    }
+
+    #[test]
+    fn a_number_is_kept_in_the_type_chosen() {
+        let mut doc = owned(&[("volume", Kind::Slider), ("level", Kind::DragValue)]);
+        for n in &mut doc.root.children {
+            match &mut n.widget {
+                Widget::Slider {
+                    number, min, max, ..
+                } => {
+                    *number = angland_model::NumberType::U8;
+                    (*min, *max) = (-5.0, 400.0);
+                }
+                Widget::DragValue { number, .. } => *number = angland_model::NumberType::F64,
+                _ => {}
+            }
+        }
+        let code = generate(&doc, FONTS).code;
+        // Whole numbers that fit the type, and a fraction for a float.
+        assert!(
+            code.contains("egui::Slider::new(&mut state.volume, 0..=255)"),
+            "{code}"
+        );
+        assert!(code.contains(".range(0.0..=100.0)"), "{code}");
+        // Without a root type the field is of that type too.
+        doc.root_type.clear();
+        let code = generate(&doc, FONTS).code;
+        assert!(
+            code.contains("pub volume: u8,") && code.contains("pub level: f64,"),
+            "{code}"
+        );
+        assert!(code.contains("volume: 50,"), "a whole number: {code}");
+    }
+
+    #[test]
+    fn a_widget_with_nothing_to_bind_keeps_its_value_in_a_variable_and_says_so() {
+        let doc = owned(&[("", Kind::TextEdit), ("user name", Kind::Checkbox)]);
+        let g = generate(&doc, FONTS);
+        assert_eq!(g.warnings.len(), 2, "{:?}", g.warnings);
+        assert!(g.code.contains("let mut own_"), "{}", g.code);
+        assert!(g.code.contains(": String = String::new();"));
+        assert!(g.code.contains(": bool = false;"));
+    }
+
+    #[test]
+    fn two_kinds_of_value_for_one_path_are_reported() {
+        let g = generate(
+            &owned(&[
+                ("x", Kind::TextEdit),
+                ("x", Kind::Checkbox),
+                ("a", Kind::Slider),
+                ("a.b", Kind::Slider),
+            ]),
+            FONTS,
+        );
+        assert_eq!(g.warnings.len(), 2, "{:?}", g.warnings);
+        assert!(g.warnings[0].contains("\"x\"") && g.warnings[0].contains("String"));
+        assert!(g.warnings[1].contains("\"a\"") && g.warnings[1].contains("a.b"));
+        // The same path for the same kind of value is fine, and shares the field.
+        let g = generate(
+            &owned(&[("x", Kind::TextEdit), ("x", Kind::TextEdit)]),
+            FONTS,
+        );
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+    }
+
+    #[test]
+    fn a_root_type_that_is_not_a_type_is_refused_and_the_code_stays_whole() {
+        let mut doc = owned(&[("x", Kind::TextEdit)]);
+        for bad in ["Vec<u8>", "a b", "crate::", "fn::A"] {
+            doc.root_type = bad.into();
+            let g = generate(&doc, FONTS);
+            assert!(g.warnings.iter().any(|w| w.contains("root type")), "{bad}");
+            assert!(g.code.contains("pub struct State"), "{bad}");
+        }
+    }
+
+    /// A combo box bound to `binding`, keeping `enum_type` when given.
+    fn choice(binding: &str, enum_type: &str, variants: &[&str]) -> Document {
+        with(Kind::ComboBox, |w| {
+            if let Widget::ComboBox {
+                binding: b,
+                selected,
+                enum_type: t,
+                variants: v,
+                ..
+            } = w
+            {
+                *b = binding.into();
+                *selected = 1;
+                *t = enum_type.into();
+                *v = variants.iter().map(|x| (*x).to_owned()).collect();
+            }
+        })
+    }
+
+    #[test]
+    fn a_choice_can_keep_one_of_the_programs_enums() {
+        let g = generate(
+            &choice("mode", "crate::Mode", &["One", "Two", "Three"]),
+            FONTS,
+        );
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        // Its own State has a field of that type, starting at the item chosen.
+        assert!(g.code.contains("pub mode: crate::Mode,"), "{}", g.code);
+        assert!(g.code.contains("mode: crate::Mode::Two,"));
+        assert!(g.code.contains(
+            "const VALUES: &[crate::Mode] = &[crate::Mode::One, crate::Mode::Two, crate::Mode::Three];"
+        ));
+        assert!(g.code.contains("state.mode = VALUES[choice];"));
+    }
+
+    #[test]
+    fn an_enum_that_cannot_be_used_falls_back_to_the_number_and_says_why() {
+        for (doc, why) in [
+            (
+                choice("m", "Vec<u8>", &["One", "Two", "Three"]),
+                "not a path",
+            ),
+            (
+                choice("m", "crate::Mode", &["One", "Two"]),
+                "3 items and 2 variants",
+            ),
+            (
+                choice("m", "crate::Mode", &["One", "Two words", "Three"]),
+                "not the name of a variant",
+            ),
+        ] {
+            let g = generate(&doc, FONTS);
+            assert_eq!(g.warnings.len(), 1, "{:?}", g.warnings);
+            assert!(g.warnings[0].contains(why), "{}", g.warnings[0]);
+            assert!(g.code.contains("pub m: usize,"), "{why}");
+            assert!(!g.code.contains("VALUES"));
+        }
     }
 }

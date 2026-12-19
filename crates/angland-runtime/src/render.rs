@@ -337,6 +337,7 @@ fn leaf(
             max,
             value,
             vertical,
+            number,
             ..
         } => {
             let (lo, hi) = limits(*min, *max);
@@ -346,6 +347,10 @@ fn leaf(
                 .entry(key)
                 .or_insert_with(|| f64::from(*value).clamp(lo, hi));
             let mut slider = egui::Slider::new(v, lo..=hi);
+            if !number.is_float() {
+                // What generated code with a whole-number type shows.
+                slider = slider.integer();
+            }
             if *vertical {
                 slider = slider.vertical();
                 if let Some(h) = h {
@@ -362,6 +367,7 @@ fn leaf(
             max,
             value,
             speed,
+            number,
             ..
         } => {
             let (lo, hi) = limits(*min, *max);
@@ -370,12 +376,13 @@ fn leaf(
                 .numbers
                 .entry(key)
                 .or_insert_with(|| f64::from(*value).clamp(lo, hi));
-            ui.add(
-                egui::DragValue::new(v)
-                    .range(lo..=hi)
-                    .speed(f64::from(*speed)),
-            )
-            .rect
+            let mut drag = egui::DragValue::new(v)
+                .range(lo..=hi)
+                .speed(f64::from(*speed));
+            if !number.is_float() {
+                drag = drag.fixed_decimals(0);
+            }
+            ui.add(drag).rect
         }
         Widget::ComboBox {
             options: items,

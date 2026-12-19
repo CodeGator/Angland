@@ -1,0 +1,22 @@
+[package]
+name = "angland-cli"
+description = "Generates Rust from an Angland design, from a terminal or a build script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "angland_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "angland-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+angland-model.workspace = true
+angland-codegen.workspace = true

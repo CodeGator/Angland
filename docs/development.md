@@ -12,6 +12,10 @@ angland-codegen    generate(&Document, bundled fonts) -> Generated { code, fonts
       |            same drawing written out as Rust that needs only egui (plan.rs names things,
       |            widgets.rs writes each widget, support.rs.txt is the helper code every file
       |            carries, theme.rs writes apply_theme)
+angland-cli        generate / generate --check on a .ron file, using codegen's `files::write` and
+      |            `files::stale` (the same ones the designer's Export uses)
+angland-build      generate(design, output) for a build.rs: rerun-if-changed, warnings to Cargo,
+      |            writes only when the output differs
 angland-codegen-check   (tests only) build.rs generates Rust for samples/ and a document of
       |            every widget into OUT_DIR, so building it compiles the output; parity.rs
       |            checks it uses the same room as `angland_runtime::show`

@@ -1,0 +1,61 @@
+# Roadmap
+
+What Angland could do next to be more useful in a Rust project, in the order to do it. It is a list
+of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
+today and why it matters.
+
+## 1. Generate without the designer (done: `angland-cli` and `angland-build`)
+
+*Missing:* the only way to get Rust is the designer's Export button.
+
+A Rust project wants to run `angland generate ui.ron -o src/ui.rs` from a terminal or a build
+script. That needs a command-line tool, a `--check` mode that fails when the generated file is out
+of date (for CI), and a way to generate during `cargo build` so the `.ron` file is the source and
+no generated code is checked in.
+
+## 2. Bind to your own types (done, enums included)
+
+*Missing:* generated code makes its own `State` struct.
+
+Most programs already have a struct for what the screen edits. A binding like `settings.volume`,
+with a type the designer knows (`bool`, `String`, a number type, an enum), would let the generated
+`show` work on that struct and leave `State` out.
+
+## 3. A slot for your own widgets
+
+*Missing:* anything the designer does not know cannot be on the screen.
+
+A "Custom" node that calls a function the programmer writes covers a plot, a canvas or anything
+else. Reusable components and designs split over several files follow from it.
+
+## 4. More egui widgets
+
+*Missing:* Image, tabs, tables, a colour picker, tooltips, bold and italic text. Also windows,
+modals and top and side panels: a real program is panels around a central area, and `show` only
+fills one `Ui`. (ComboBox, radio group, ProgressBar, Spinner and Separator are already there.)
+
+## 5. Behaviour that depends on state
+
+*Missing:* a screen is static.
+
+Visible and enabled conditions ("enable Save when the name is not empty"), rows repeated from a
+`Vec`, tab order and keyboard shortcuts. Without these, generated code must be edited by hand,
+which Angland's "never edit the generated file" rule rules out.
+
+## 6. A faster edit loop
+
+*Missing:* nothing reloads.
+
+Reload the `.ron` file in a running program (the runtime already loads it), and generate an
+`egui_kittest` snapshot test for each screen.
+
+## 7. Designer comfort
+
+*Missing:* multi-select, copy and paste between documents, a preview at several window sizes, a
+light and dark preview switch.
+
+## 8. Reaching other projects
+
+- The generated code needs egui 0.36 exactly. Offer other versions, or say plainly which one is
+  needed, before a release.
+- Labels as translation keys, for programs that translate their text.

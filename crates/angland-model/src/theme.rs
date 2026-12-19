@@ -10,6 +10,23 @@ pub const DEFAULT_FONT: &str = "Default";
 /// The fonts that come with Angland, by the names a theme uses for them.
 pub const BUNDLED_FONTS: [&str; 2] = ["Inter", "JetBrains Mono"];
 
+/// The font files that come with Angland, by name: what [`BUNDLED_FONTS`] names. They are here so
+/// that the program that generates code needs no egui to find them.
+#[must_use]
+pub fn bundled_font_files() -> &'static [(&'static str, &'static [u8])] {
+    const FILES: [(&str, &[u8]); 2] = [
+        (
+            BUNDLED_FONTS[0],
+            include_bytes!("../fonts/Inter-Variable.ttf"),
+        ),
+        (
+            BUNDLED_FONTS[1],
+            include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
+        ),
+    ];
+    &FILES
+}
+
 /// The largest font that may be imported, in bytes. A font is stored inside the document.
 pub const MAX_FONT_BYTES: usize = 12 * 1024 * 1024;
 

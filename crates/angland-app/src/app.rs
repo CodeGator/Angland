@@ -125,6 +125,10 @@ pub struct App {
     may_close: bool,
     pub(crate) status: String,
     title: String,
+    /// Whether the About window is open.
+    pub(crate) show_about: bool,
+    /// Which tab of it is up, and what it has read.
+    pub(crate) about: crate::about::AboutState,
 }
 
 impl App {
@@ -162,6 +166,8 @@ impl App {
             status: "Drag a widget from the palette onto the canvas, or click one to add it."
                 .into(),
             title: String::new(),
+            show_about: false,
+            about: crate::about::AboutState::default(),
         }
     }
 
@@ -622,6 +628,12 @@ impl App {
                     ui.close();
                 }
             });
+            ui.menu_button("Help", |ui| {
+                if ui.button("About Angland").clicked() {
+                    self.show_about = true;
+                    ui.close();
+                }
+            });
             ui.separator();
             ui.selectable_value(&mut self.mode, Mode::Design, "Design");
             ui.selectable_value(&mut self.mode, Mode::Preview, "Preview");
@@ -650,6 +662,7 @@ impl App {
         self.handle_files(&ctx);
         self.shortcuts(&ctx);
         self.leave_prompt(&ctx);
+        self.about_window(&ctx);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("status").show(ui, |ui| {
@@ -1359,5 +1372,27 @@ mod tests {
         let text = copied.expect("something was copied");
         assert!(text.starts_with(angland_codegen::MARK));
         assert!(app.status.contains("Copied"));
+    }
+
+    #[test]
+    fn every_tab_of_the_about_window_draws_and_escape_closes_it() {
+        let mut h = Harness::new();
+        let mut app = App::blank();
+        app.show_about = true;
+        for tab in 0..4 {
+            app.about.tab = tab;
+            h.frame(&mut app, vec![]);
+            h.frame(&mut app, vec![]);
+            assert!(app.show_about, "tab {tab}");
+        }
+        let escape = Event::Key {
+            key: Key::Escape,
+            physical_key: Some(Key::Escape),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(&mut app, vec![escape]);
+        assert!(!app.show_about);
     }
 }

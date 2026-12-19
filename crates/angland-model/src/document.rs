@@ -98,6 +98,10 @@ pub struct Document {
     /// What the document looks like.
     #[serde(default, skip_serializing_if = "Theme::is_default")]
     pub theme: Theme,
+    /// The Rust type that the widgets' bindings are fields of, such as `crate::Settings`. Empty:
+    /// generated code makes a `State` of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub root_type: String,
     /// The top of the tree; always a container.
     pub root: Node,
     #[serde(skip)]
@@ -117,6 +121,7 @@ impl Document {
         Self {
             version: FORMAT_VERSION,
             theme: Theme::default(),
+            root_type: String::new(),
             root: Node {
                 id: NodeId(0),
                 name: "Root".into(),
@@ -621,5 +626,58 @@ mod tests {
             Document::from_ron(&broken),
             Err(Error::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn the_root_type_and_number_types_are_written_only_when_set() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let slider = doc.create(Kind::Slider);
+        let id = slider.id;
+        doc.insert(root, 0, slider).unwrap();
+        let plain = doc.to_ron().unwrap();
+        assert!(
+            !plain.contains("root_type") && !plain.contains("number"),
+            "{plain}"
+        );
+
+        doc.root_type = "crate::Settings".into();
+        if let Some(Widget::Slider { number, .. }) = doc.get_mut(id).map(|n| &mut n.widget) {
+            *number = crate::NumberType::U8;
+        }
+        let text = doc.to_ron().unwrap();
+        assert!(
+            text.contains("root_type") && text.contains("number: U8"),
+            "{text}"
+        );
+        assert_eq!(Document::from_ron(&text).unwrap(), doc);
+        // A file from before these existed still opens.
+        assert_eq!(Document::from_ron(&plain).unwrap().root_type, "");
+    }
+
+    #[test]
+    fn an_enum_for_a_choice_is_written_only_when_set() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let combo = doc.create(Kind::ComboBox);
+        let id = combo.id;
+        doc.insert(root, 0, combo).unwrap();
+        let plain = doc.to_ron().unwrap();
+        assert!(
+            !plain.contains("enum_type") && !plain.contains("variants"),
+            "{plain}"
+        );
+        if let Some(Widget::ComboBox {
+            enum_type,
+            variants,
+            ..
+        }) = doc.get_mut(id).map(|n| &mut n.widget)
+        {
+            *enum_type = "crate::Mode".into();
+            *variants = vec!["A".into(), "B".into(), "C".into()];
+        }
+        let text = doc.to_ron().unwrap();
+        assert_eq!(Document::from_ron(&text).unwrap(), doc);
+        assert!(Document::from_ron(&plain).is_ok());
     }
 }

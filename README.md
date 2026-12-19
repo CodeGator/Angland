@@ -6,7 +6,8 @@ in egui. It runs as a desktop program and in a web browser.
 Drag widgets from the palette onto the canvas, arrange them in vertical and horizontal layouts,
 set their properties, try the result in Preview, and save it as a `.ron` file. A program can load
 that file at run time with the `angland-runtime` crate, or turn the design into Rust code (Code
-view, File → Export Rust) that needs only egui.
+view, File → Export Rust, or `angland-cli generate` from a terminal) that needs only egui. The
+generated code can keep its values in a type of your own program (see `docs/roadmap.md`).
 
 **Status:** version 0.1.0, under construction and unreleased. See [HANDOFF.md](HANDOFF.md).
 
@@ -37,6 +38,8 @@ cargo xtask web                     # writes dist/web; serve that folder over HT
 | `angland-runtime` | Draws a document with egui; also finds where a dropped widget would go. |
 | `angland-codegen` | Turns a document into Rust that draws it with egui, with its state, actions and theme. |
 | `angland-codegen-check` | Tests only: builds the samples as generated Rust and compares them with the designer. |
+| `angland-cli` | `angland-cli generate design.ron -o src/ui.rs [--check]`: the same Rust, without the designer. |
+| `angland-build` | The same for a program's `build.rs`: `angland_build::generate("ui.ron", "src/ui.rs")`. |
 | `angland-app` | The designer itself (`angland` program, and the web entry point). |
 | `xtask` | `cargo xtask version`, `cargo xtask web`. |
 
@@ -47,5 +50,5 @@ GPL-3.0-or-later. See [LICENSE](LICENSE).
 ## Fonts
 
 Inter and JetBrains Mono (both SIL Open Font License 1.1) are built in; see
-`crates/angland-runtime/fonts/`. Fonts you import are stored inside your design file, so check
+`crates/angland-model/fonts/`. Fonts you import are stored inside your design file, so check
 that their licences allow that.

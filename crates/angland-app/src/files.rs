@@ -139,12 +139,12 @@ impl Files {
                 return;
             };
             let dir = folder.path().to_owned();
-            let event = match write_export(&dir, &generated) {
+            let event = match angland_codegen::files::write(&dir.join("ui.rs"), &generated) {
                 Ok(files) => Event::Exported {
                     folder: dir.display().to_string(),
                     files,
                 },
-                Err(message) => Event::Failed(message),
+                Err(message) => Event::Failed(format!("{message} Choose another folder.")),
             };
             let _ = tx.send(event);
             ctx.request_repaint();
@@ -191,37 +191,6 @@ impl Files {
     }
 }
 
-/// Writes the code as `ui.rs` and the fonts under `fonts/`, and says how many files that was.
-///
-/// A `ui.rs` that Angland did not make is left alone: it may be someone's own.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn write_export(
-    dir: &std::path::Path,
-    generated: &angland_codegen::Generated,
-) -> Result<usize, String> {
-    let code_path = dir.join("ui.rs");
-    if let Ok(existing) = std::fs::read_to_string(&code_path)
-        && !existing.starts_with(angland_codegen::MARK)
-    {
-        return Err(format!(
-            "{} already exists and was not made by Angland, so it was not replaced. Choose another folder.",
-            code_path.display()
-        ));
-    }
-    let fail = |path: &std::path::Path, e: std::io::Error| {
-        format!("could not write {}: {e}", path.display())
-    };
-    std::fs::write(&code_path, &generated.code).map_err(|e| fail(&code_path, e))?;
-    for font in &generated.fonts {
-        let path = dir.join(&font.path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| fail(parent, e))?;
-        }
-        std::fs::write(&path, &font.data).map_err(|e| fail(&path, e))?;
-    }
-    Ok(1 + generated.fonts.len())
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn path_of(file: &rfd::FileHandle) -> Option<std::path::PathBuf> {
     Some(file.path().to_owned())
@@ -240,62 +209,4 @@ fn spawn(future: impl Future<Output = ()> + Send + 'static) {
 #[cfg(target_arch = "wasm32")]
 fn spawn(future: impl Future<Output = ()> + 'static) {
     wasm_bindgen_futures::spawn_local(future);
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use super::*;
-
-    fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("angland-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn generated() -> angland_codegen::Generated {
-        angland_codegen::Generated {
-            code: format!("{}\n// code\n", angland_codegen::MARK),
-            fonts: vec![angland_codegen::FontFile {
-                path: "fonts/a.ttf".into(),
-                data: vec![0, 1, 0, 0],
-            }],
-            warnings: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn an_export_writes_the_code_and_its_fonts_and_can_be_repeated() {
-        let dir = temp("export");
-        assert_eq!(write_export(&dir, &generated()), Ok(2));
-        assert!(
-            std::fs::read_to_string(dir.join("ui.rs"))
-                .unwrap()
-                .contains("// code")
-        );
-        assert_eq!(
-            std::fs::read(dir.join("fonts/a.ttf")).unwrap(),
-            [0, 1, 0, 0]
-        );
-        // Again over its own file.
-        assert_eq!(write_export(&dir, &generated()), Ok(2));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_ui_rs_that_is_not_ours_is_left_alone() {
-        let dir = temp("theirs");
-        std::fs::write(dir.join("ui.rs"), "// my own code\n").unwrap();
-        let err = write_export(&dir, &generated()).unwrap_err();
-        assert!(err.contains("not made by Angland"), "{err}");
-        assert_eq!(
-            std::fs::read_to_string(dir.join("ui.rs")).unwrap(),
-            "// my own code\n"
-        );
-        assert!(
-            !dir.join("fonts").exists(),
-            "nothing else was written either"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

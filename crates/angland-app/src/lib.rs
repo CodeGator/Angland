@@ -3,6 +3,7 @@
 //! The document and its file format are in `angland-model`; drawing it is `angland-runtime`'s job.
 //! This crate is the editor around them: palette, widget tree, canvas, inspector and files.
 
+mod about;
 mod app;
 mod canvas;
 mod code_ui;

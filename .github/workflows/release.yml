@@ -70,6 +70,10 @@ jobs:
       - name: Build the program
         run: cargo build --locked --release --package angland-app --bin angland
 
+      # The command-line generator goes in the portable zip beside the designer.
+      - name: Build the command-line tool
+        run: cargo build --locked --release --package angland-cli --bin angland-cli
+
       # The command-line tool must be the same version as the wasm-bindgen the app was built with.
       - name: Install wasm-bindgen-cli
         run: |
@@ -88,7 +92,7 @@ jobs:
           $output = (New-Item -ItemType Directory -Force dist/release).FullName
 
           $portable = Join-Path $output "Angland-$env:VERSION-x64-portable.zip"
-          Compress-Archive -LiteralPath target/release/angland.exe, LICENSE -DestinationPath $portable -Force
+          Compress-Archive -LiteralPath target/release/angland.exe, target/release/angland-cli.exe, LICENSE -DestinationPath $portable -Force
 
           $web = Join-Path $output "Angland-$env:VERSION-web.zip"
           Compress-Archive -Path dist/web/* -DestinationPath $web -Force

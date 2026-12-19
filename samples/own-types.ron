@@ -1,0 +1,73 @@
+// Bindings that are fields of the program's own type. The code made from this file shows a
+// `crate::Settings` and keeps nothing of its own. Slider and DragValue say which number type, and
+// the choices keep the program's enums (`Theme`, `Quality`) rather than a number.
+Document(
+    version: 1,
+    root_type: "crate::Settings",
+    root: Node(
+        id: 1,
+        name: "Root",
+        widget: Vertical(spacing: 8.0),
+        layout: Layout(
+            width: Fill,
+            padding: Sides(left: 16.0, top: 16.0, right: 16.0, bottom: 16.0),
+        ),
+        children: [
+            Node(
+                id: 2,
+                name: "Heading",
+                widget: Label(text: "Settings", role: Heading),
+            ),
+            Node(
+                id: 3,
+                name: "Note",
+                widget: Label(text: "Every value here is a field of the program's own Settings.", role: Small),
+            ),
+            Node(
+                id: 4,
+                name: "Name",
+                widget: TextEdit(binding: "account.name", hint: "Your name", multiline: false),
+            ),
+            Node(
+                id: 5,
+                name: "Subscribed",
+                widget: Checkbox(text: "Subscribed", binding: "account.subscribed"),
+            ),
+            Node(
+                id: 6,
+                name: "Volume",
+                widget: Slider(binding: "volume", min: 0.0, max: 100.0, value: 50.0, vertical: false, number: U8),
+            ),
+            Node(
+                id: 7,
+                name: "Retries",
+                widget: DragValue(binding: "retries", min: 0.0, max: 10.0, value: 3.0, speed: 1.0, number: I32),
+            ),
+            Node(
+                id: 8,
+                name: "Theme",
+                widget: ComboBox(binding: "theme", options: ["Light", "Dark", "Auto"], selected: 0, enum_type: "crate::Theme", variants: ["Light", "Dark", "Auto"]),
+            ),
+            Node(
+                id: 20,
+                name: "Quality",
+                widget: RadioGroup(binding: "quality", options: ["Low", "High"], selected: 1, horizontal: true, enum_type: "crate::Quality", variants: ["Low", "High"]),
+            ),
+            Node(
+                id: 9,
+                name: "Progress",
+                widget: ProgressBar(binding: "progress", value: 0.25, show_percentage: true),
+            ),
+            Node(
+                id: 10,
+                name: "Scratch",
+                widget: TextEdit(binding: "", hint: "No binding: not kept", multiline: false),
+            ),
+            Node(
+                id: 11,
+                name: "Save",
+                widget: Button(text: "Save", action: "save"),
+            ),
+        ],
+    ),
+)

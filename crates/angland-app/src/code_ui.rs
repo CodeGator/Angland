@@ -67,6 +67,20 @@ impl App {
                 if generated.fonts.len() == 1 { "" } else { "s" }
             ));
         });
+        ui.horizontal(|ui| {
+            ui.label("Bindings are fields of").on_hover_text(
+                "The type in your program that holds the values, such as crate::Settings. A binding like account.name is then its field. Empty: the code makes a State of its own.",
+            );
+            let valid = self.doc.root_type.trim().is_empty()
+                || angland_model::is_type_path(self.doc.root_type.trim());
+            let mut edit = egui::TextEdit::singleline(&mut self.doc.root_type)
+                .hint_text("empty: a State of its own")
+                .desired_width(220.0);
+            if !valid {
+                edit = edit.text_color(ui.visuals().error_fg_color);
+            }
+            ui.add(edit);
+        });
         for w in &generated.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, w);
         }

@@ -1,6 +1,8 @@
 //! The inspector: the selected widget's name and properties.
 
-use angland_model::{Align, Border, Flow, Kind, Prop, Sides, Size, Style, TextRole, Theme};
+use angland_model::{
+    Align, Border, Flow, Kind, NumberType, Prop, Sides, Size, Style, TextRole, Theme,
+};
 use egui::{ComboBox, DragValue, Grid, Ui};
 
 use crate::app::App;
@@ -117,6 +119,18 @@ impl App {
                                 .show_ui(ui, |ui| {
                                     for role in TextRole::ALL {
                                         ui.selectable_value(value, role, role.name());
+                                    }
+                                });
+                        }
+                        Prop::NumberKind { label, value } => {
+                            ui.label(label).on_hover_text(
+                                "The Rust type generated code keeps the value in. The designer's preview always uses f32.",
+                            );
+                            ComboBox::from_id_salt(("number", id.0))
+                                .selected_text(value.rust())
+                                .show_ui(ui, |ui| {
+                                    for t in NumberType::ALL {
+                                        ui.selectable_value(value, t, t.rust());
                                     }
                                 });
                         }

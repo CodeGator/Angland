@@ -5,6 +5,8 @@ members = [
     "crates/angland-runtime",
     "crates/angland-codegen",
     "crates/angland-codegen-check",
+    "crates/angland-build",
+    "crates/angland-cli",
     "crates/angland-app",
     "xtask",
 ]
@@ -12,6 +14,8 @@ default-members = [
     "crates/angland-model",
     "crates/angland-runtime",
     "crates/angland-codegen",
+    "crates/angland-build",
+    "crates/angland-cli",
     "crates/angland-app",
 ]
 

@@ -25,6 +25,15 @@ eframe.workspace = true
 egui.workspace = true
 # Its async dialogs work natively and in the browser (where saving is a download).
 rfd = "0.15"
+# The About window's list of components (made by build.rs) and its icon.
+flate2 = "1"
+serde = { workspace = true }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+flate2 = "1"
+serde_json = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Runs a file dialog on a thread of its own.

@@ -93,6 +93,12 @@ pub fn everything() -> angland_model::Document {
             if kind == Kind::TextEdit {
                 node.layout.width = Size::Fill;
             }
+            // A different number type for each layout, so every one is compiled.
+            if let Widget::Slider { number, .. } | Widget::DragValue { number, .. } =
+                &mut node.widget
+            {
+                *number = angland_model::NumberType::ALL[i % angland_model::NumberType::ALL.len()];
+            }
             if kind == Kind::Slider {
                 node.layout.width = Size::Fixed(200.0);
                 node.layout.align = Align::End;

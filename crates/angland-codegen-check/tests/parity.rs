@@ -86,6 +86,7 @@ fn every_sample_was_generated_and_compiled() {
         "form",
         "sign_in",
         "bindings",
+        "own_types",
         "everything",
         "plain",
     ] {

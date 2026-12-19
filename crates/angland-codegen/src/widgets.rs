@@ -5,7 +5,7 @@
 
 use angland_model::{Align, Flow, Node, Size, TextRole, Widget};
 
-use crate::plan::{Plan, limits};
+use crate::plan::{Plan, limits, number_literal};
 use crate::{Around, Out, dim, effective_align, fl, lit, margin, row_cross};
 
 /// How much of a slider's width is taken by the box that shows its number, in points.
@@ -234,8 +234,39 @@ fn items(options: &[String]) -> String {
     format!("const ITEMS: &[&str] = &[{}];", list.join(", "))
 }
 
+/// Writes the items, and says what holds the number of the chosen one: the field itself, or when
+/// the field is one of the program's own enums, a number worked out from it.
+fn choice_value(out: &mut Out, plan: &Plan, n: &Node, options: &[String], field: &str) -> String {
+    out.line(&items(options));
+    let Some((ty, variants)) = plan.enum_of(n.id) else {
+        out.line(&format!(
+            "{field} = {field}.min(ITEMS.len().saturating_sub(1));"
+        ));
+        return field.to_owned();
+    };
+    let values: Vec<String> = variants.iter().map(|v| format!("{ty}::{v}")).collect();
+    out.line(&format!(
+        "const VALUES: &[{ty}] = &[{}];",
+        values.join(", ")
+    ));
+    out.line(&format!(
+        "let mut choice: usize = VALUES.iter().position(|v| *v == {field}).unwrap_or(0);"
+    ));
+    "choice".to_owned()
+}
+
+/// Puts the chosen item back in the field, when that is one of the program's own enums.
+fn choice_write_back(out: &mut Out, plan: &Plan, n: &Node, field: &str) {
+    if plan.enum_of(n.id).is_some() {
+        out.line(&format!("{field} = VALUES[choice];"));
+    }
+}
+
 fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
-    let field = format!("state.{}", plan.field(n.id));
+    let field = plan.place(n.id);
+    if let Some(line) = plan.prelude(n.id) {
+        out.line(line);
+    }
     match &n.widget {
         Widget::Label { text, role } => {
             let style = match role {
@@ -299,13 +330,17 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             }
         }
         Widget::Slider {
-            min, max, vertical, ..
+            min,
+            max,
+            vertical,
+            number,
+            ..
         } => {
             let (lo, hi) = limits(*min, *max);
             out.line(&format!(
                 "let mut slider = egui::Slider::new(&mut {field}, {}..={});",
-                fl(lo),
-                fl(hi)
+                number_literal(lo, *number),
+                number_literal(hi, *number)
             ));
             if *vertical {
                 out.line("slider = slider.vertical();");
@@ -327,34 +362,36 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             out.line("ui.add(slider).rect");
         }
         Widget::DragValue {
-            min, max, speed, ..
+            min,
+            max,
+            speed,
+            number,
+            ..
         } => {
             let (lo, hi) = limits(*min, *max);
             out.line(&format!(
                 "ui.add(egui::DragValue::new(&mut {field}).range({}..={}).speed({})).rect",
-                fl(lo),
-                fl(hi),
+                number_literal(lo, *number),
+                number_literal(hi, *number),
                 fl(*speed)
             ));
         }
         Widget::ComboBox { options, .. } => {
-            out.line(&items(options));
-            out.line(&format!(
-                "{field} = {field}.min(ITEMS.len().saturating_sub(1));"
-            ));
+            let value = choice_value(out, plan, n, options, &field);
             out.line("let mut combo = egui::ComboBox::from_id_salt(");
             out.line(&format!("    {},", n.id.0));
             out.line(&format!(
-                ").selected_text(ITEMS.get({field}).copied().unwrap_or(\"\"));"
+                ").selected_text(ITEMS.get({value}).copied().unwrap_or(\"\"));"
             ));
             out.line("if let Some(w) = w {");
             out.line("    combo = combo.width(w);");
             out.line("}");
             out.open("let response = combo.show_ui(ui, |ui| {");
             out.open("for (i, item) in ITEMS.iter().enumerate() {");
-            out.line(&format!("ui.selectable_value(&mut {field}, i, *item);"));
+            out.line(&format!("ui.selectable_value(&mut {value}, i, *item);"));
             out.close("}");
             out.close("});");
+            choice_write_back(out, plan, n, &field);
             out.line("response.response.rect");
         }
         Widget::RadioGroup {
@@ -362,13 +399,10 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             horizontal,
             ..
         } => {
-            out.line(&items(options));
-            out.line(&format!(
-                "{field} = {field}.min(ITEMS.len().saturating_sub(1));"
-            ));
+            let value = choice_value(out, plan, n, options, &field);
             out.open("let radios = |ui: &mut Ui| {");
             out.open("for (i, item) in ITEMS.iter().enumerate() {");
-            out.line(&format!("ui.radio_value(&mut {field}, i, *item);"));
+            out.line(&format!("ui.radio_value(&mut {value}, i, *item);"));
             out.close("}");
             out.close("};");
             let call = if *horizontal {
@@ -376,7 +410,13 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             } else {
                 "vertical"
             };
-            out.line(&format!("ui.{call}(radios).response.rect"));
+            if plan.enum_of(n.id).is_some() {
+                out.line(&format!("let rect = ui.{call}(radios).response.rect;"));
+                choice_write_back(out, plan, n, &field);
+                out.line("rect");
+            } else {
+                out.line(&format!("ui.{call}(radios).response.rect"));
+            }
         }
         Widget::ProgressBar {
             show_percentage, ..

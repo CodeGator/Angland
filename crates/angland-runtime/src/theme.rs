@@ -12,22 +12,10 @@ use egui::{Color32, Context, FontId, Stroke, Style, TextStyle, Visuals, vec2};
 use skrifa::MetadataProvider as _;
 use skrifa::string::StringId;
 
-/// The bundled fonts: name, file.
-const BUNDLED: [(&str, &[u8]); 2] = [
-    (
-        BUNDLED_FONTS[0],
-        include_bytes!("../fonts/Inter-Variable.ttf"),
-    ),
-    (
-        BUNDLED_FONTS[1],
-        include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
-    ),
-];
-
 /// The fonts that come with Angland: name and file.
 #[must_use]
 pub fn bundled_fonts() -> &'static [(&'static str, &'static [u8])] {
-    &BUNDLED
+    angland_model::bundled_font_files()
 }
 
 /// What is wrong with a font file, if anything: whether egui could use it.
@@ -111,7 +99,7 @@ pub(crate) fn ensure_fonts(ctx: &Context, theme: &Theme) {
         defs.font_data.insert(name.to_owned(), Arc::new(data));
         defs.families.insert(FontFamily::Name(name.into()), chain);
     };
-    for (name, bytes) in BUNDLED {
+    for (name, bytes) in bundled_fonts().iter().copied() {
         add(
             &mut definitions,
             name,

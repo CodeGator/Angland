@@ -165,6 +165,83 @@ pub enum Flow {
     Grid,
 }
 
+/// The Rust type of a number a slider or drag value keeps, in generated code. The designer's own
+/// preview always works in `f32`; this only changes what the generated code binds to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NumberType {
+    /// `f32`.
+    #[default]
+    F32,
+    /// `f64`.
+    F64,
+    /// `i32`.
+    I32,
+    /// `i64`.
+    I64,
+    /// `u8`.
+    U8,
+    /// `u16`.
+    U16,
+    /// `u32`.
+    U32,
+    /// `usize`.
+    Usize,
+}
+
+impl NumberType {
+    /// Every type, in the order the inspector lists them.
+    pub const ALL: [NumberType; 8] = [
+        NumberType::F32,
+        NumberType::F64,
+        NumberType::I32,
+        NumberType::I64,
+        NumberType::U8,
+        NumberType::U16,
+        NumberType::U32,
+        NumberType::Usize,
+    ];
+
+    /// Whether this is the starting type, which a file leaves out.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == NumberType::F32
+    }
+
+    /// The type as written in Rust.
+    #[must_use]
+    pub fn rust(self) -> &'static str {
+        match self {
+            NumberType::F32 => "f32",
+            NumberType::F64 => "f64",
+            NumberType::I32 => "i32",
+            NumberType::I64 => "i64",
+            NumberType::U8 => "u8",
+            NumberType::U16 => "u16",
+            NumberType::U32 => "u32",
+            NumberType::Usize => "usize",
+        }
+    }
+
+    /// Whether it holds fractions.
+    #[must_use]
+    pub fn is_float(self) -> bool {
+        matches!(self, NumberType::F32 | NumberType::F64)
+    }
+
+    /// The smallest and largest whole number a whole-number type holds. (`i64` and `usize` are
+    /// held to what `i64` and `u32` hold, which is more than an `f32` slider can tell apart.)
+    #[must_use]
+    pub fn whole_range(self) -> (i64, i64) {
+        match self {
+            NumberType::F32 | NumberType::F64 | NumberType::I64 => (i64::MIN, i64::MAX),
+            NumberType::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
+            NumberType::U8 => (0, i64::from(u8::MAX)),
+            NumberType::U16 => (0, i64::from(u16::MAX)),
+            NumberType::U32 | NumberType::Usize => (0, i64::from(u32::MAX)),
+        }
+    }
+}
+
 /// Which of the theme's kinds of text a label is set in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextRole {
@@ -253,6 +330,9 @@ pub enum Widget {
         value: f32,
         /// Whether it runs up and down.
         vertical: bool,
+        /// The type generated code keeps the value in.
+        #[serde(default, skip_serializing_if = "NumberType::is_default")]
+        number: NumberType,
     },
     /// A draggable number.
     DragValue {
@@ -266,6 +346,9 @@ pub enum Widget {
         value: f32,
         /// How much the value changes for each point the pointer is dragged.
         speed: f32,
+        /// The type generated code keeps the value in.
+        #[serde(default, skip_serializing_if = "NumberType::is_default")]
+        number: NumberType,
     },
     /// A drop-down list.
     ComboBox {
@@ -275,6 +358,13 @@ pub enum Widget {
         options: Vec<String>,
         /// The item chosen at the start, counting from 0.
         selected: usize,
+        /// The program's enum this keeps the chosen item in, such as `crate::Theme`. Empty: the
+        /// number of the item.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        enum_type: String,
+        /// The enum's variant for each item, in the same order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        variants: Vec<String>,
     },
     /// Radio buttons.
     RadioGroup {
@@ -286,6 +376,13 @@ pub enum Widget {
         selected: usize,
         /// Whether they sit side by side.
         horizontal: bool,
+        /// The program's enum this keeps the chosen item in, such as `crate::Theme`. Empty: the
+        /// number of the item.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        enum_type: String,
+        /// The enum's variant for each item, in the same order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        variants: Vec<String>,
     },
     /// A progress bar.
     ProgressBar {
@@ -406,6 +503,13 @@ pub enum Prop<'a> {
         /// The value.
         value: &'a mut TextRole,
     },
+    /// The Rust type of a number in generated code.
+    NumberKind {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut NumberType,
+    },
     /// A list of lines of text, edited one to a line.
     Lines {
         /// What the property is called.
@@ -484,6 +588,7 @@ impl Widget {
                 max: 100.0,
                 value: 50.0,
                 vertical: false,
+                number: NumberType::F32,
             },
             Kind::DragValue => Widget::DragValue {
                 binding: String::new(),
@@ -491,17 +596,22 @@ impl Widget {
                 max: 100.0,
                 value: 0.0,
                 speed: 1.0,
+                number: NumberType::F32,
             },
             Kind::ComboBox => Widget::ComboBox {
                 binding: String::new(),
                 options: options(),
                 selected: 0,
+                enum_type: String::new(),
+                variants: Vec::new(),
             },
             Kind::RadioGroup => Widget::RadioGroup {
                 binding: String::new(),
                 options: options(),
                 selected: 0,
                 horizontal: false,
+                enum_type: String::new(),
+                variants: Vec::new(),
             },
             Kind::ProgressBar => Widget::ProgressBar {
                 binding: String::new(),
@@ -617,8 +727,13 @@ impl Widget {
                 max,
                 value,
                 vertical,
+                number,
             } => vec![
                 text("Binding", binding),
+                Prop::NumberKind {
+                    label: "Type",
+                    value: number,
+                },
                 ranged("Minimum", min),
                 ranged("Maximum", max),
                 ranged("Value", value),
@@ -630,8 +745,13 @@ impl Widget {
                 max,
                 value,
                 speed,
+                number: kind,
             } => vec![
                 text("Binding", binding),
+                Prop::NumberKind {
+                    label: "Type",
+                    value: kind,
+                },
                 ranged("Minimum", min),
                 ranged("Maximum", max),
                 ranged("Value", value),
@@ -641,6 +761,8 @@ impl Widget {
                 binding,
                 options,
                 selected,
+                enum_type,
+                variants,
             } => {
                 let last = options.len().saturating_sub(1);
                 vec![
@@ -655,6 +777,11 @@ impl Widget {
                         min: 0,
                         max: last,
                     },
+                    text("Enum", enum_type),
+                    Prop::Lines {
+                        label: "Variants",
+                        value: variants,
+                    },
                 ]
             }
             Widget::RadioGroup {
@@ -662,6 +789,8 @@ impl Widget {
                 options,
                 selected,
                 horizontal,
+                enum_type,
+                variants,
             } => {
                 let last = options.len().saturating_sub(1);
                 vec![
@@ -677,6 +806,11 @@ impl Widget {
                         max: last,
                     },
                     flag("Horizontal", horizontal),
+                    text("Enum", enum_type),
+                    Prop::Lines {
+                        label: "Variants",
+                        value: variants,
+                    },
                 ]
             }
             Widget::ProgressBar {
