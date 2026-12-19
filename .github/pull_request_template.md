@@ -7,4 +7,5 @@
 
 
 - [ ] `cargo fmt`, `cargo clippy` and `cargo test` pass
+- [ ] The user guide (`crates/angland-app/src/guide.rs`) still matches what the app does
 - [ ] Anything copied from elsewhere is named here, with its licence

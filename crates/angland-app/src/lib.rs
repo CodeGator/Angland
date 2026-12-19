@@ -9,6 +9,7 @@ mod canvas;
 mod code_ui;
 mod dock;
 mod files;
+mod guide;
 mod highlight;
 mod icons;
 mod inspector;

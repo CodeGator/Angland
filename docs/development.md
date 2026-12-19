@@ -63,6 +63,15 @@ from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and
   browser; answers come back through a channel polled once a frame. Reading and saving a known path run on a
   thread too. Failures go through `App::problem` (red in the status bar until dismissed).
 
+## The user guide
+
+Help > User guide (F1) is `crates/angland-app/src/guide.rs`: the text is a list of sections in the
+file, shown in a window with a contents list, and its last section, the keys, is `SHORTCUTS`
+there. Its pictures are the README's (`docs/images/`). Change it when you change what it describes;
+its tests check that it names every kind of widget, palette group and panel, so a new one fails
+until it is written up. `cargo test -p angland-app guide_pictures -- --ignored` draws some of it into
+`shots/` to look at.
+
 ## Adding a widget
 
 1. `Kind` and `Widget` in `crates/angland-model/src/widget.rs`: the variant, `Kind::ALL`, `name`,
@@ -77,6 +86,8 @@ from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and
    `angland-codegen/src/support.rs.txt`; change both. `cargo test -p angland-codegen-check`
    compiles the output and compares it with the designer, so a mismatch fails there.
 4. A test (the model's file round trip is the pattern), and a line in the sample if it's worth it.
+5. A line in the user guide (`guide.rs`, under Widgets or Layouts, and wherever it has a property
+   worth saying); a test fails until the kind is named there.
 
 ## Checks
 

@@ -10,6 +10,13 @@ use crate::dock::Pane;
 const SIZE: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
 fn picture(app: App, name: &str, frames: usize) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/images")
+        .join(name);
+    picture_to(app, &path, frames);
+}
+
+fn picture_to(app: App, path: &std::path::Path, frames: usize) {
     let mut app = app;
     let mut harness = Harness::builder()
         .with_size(SIZE)
@@ -24,11 +31,8 @@ fn picture(app: App, name: &str, frames: usize) {
         harness.step();
     }
     let image = harness.render().expect("drawn");
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/images")
-        .join(name);
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
-    image.save(&path).expect("written");
+    image.save(path).expect("written");
 }
 
 fn sample(name: &str) -> angland_model::Document {
@@ -69,4 +73,21 @@ fn readme_pictures() {
     app.load_for_picture(sample("sign-in.frx"));
     show(&mut app, Pane::Code);
     picture(app, "code.png", 8);
+}
+
+/// Draws the user guide at some of its sections into `shots/` (which git ignores), to look at.
+#[test]
+#[ignore = "makes pictures of the guide to look at"]
+fn guide_pictures() {
+    let last = crate::guide::Guide::sections() - 1;
+    for section in [0, 1, 4, 6, 9, last] {
+        let mut app = App::blank();
+        app.load_for_picture(sample("form.frx"));
+        app.guide.open = true;
+        app.guide.go_to(section);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../shots")
+            .join(format!("guide-{section}.png"));
+        picture_to(app, &path, 10);
+    }
 }

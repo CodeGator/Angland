@@ -114,6 +114,8 @@ pub struct App {
     /// while, since `status` is replaced by the next thing the user does.
     pub(crate) problem: Option<Problem>,
     title: Title,
+    /// Help > User guide.
+    pub(crate) guide: crate::guide::Guide,
     /// Whether the About window is open.
     pub(crate) show_about: bool,
     /// Which tab of it is up, and what it has read.
@@ -164,6 +166,7 @@ impl App {
                 .into(),
             problem: None,
             title: Title::default(),
+            guide: crate::guide::Guide::default(),
             show_about: false,
             about: crate::about::AboutState::default(),
         }
@@ -866,6 +869,13 @@ impl App {
                 }
             });
             ui.menu_button("Help", |ui| {
+                if ui
+                    .add(egui::Button::new("User guide").shortcut_text("F1"))
+                    .clicked()
+                {
+                    self.guide.bring_up(&ctx);
+                    ui.close();
+                }
                 if ui.button("About Angland").clicked() {
                     self.show_about = true;
                     ui.close();
@@ -895,9 +905,14 @@ impl App {
         let ctx = ui.ctx().clone();
         self.drag.prev_hint = self.drag.hint.take();
         self.handle_files(&ctx);
+        // The guide is wanted anywhere, also while typing.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+            self.guide.bring_up(&ctx);
+        }
         self.shortcuts(&ctx);
         self.leave_prompt(&ctx);
         self.about_window(&ctx);
+        self.guide.show(&ctx);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         let now = ctx.input(|i| i.time);
@@ -1890,5 +1905,27 @@ mod tests {
         };
         h.frame(&mut app, vec![escape]);
         assert!(!app.show_about);
+    }
+
+    #[test]
+    fn f1_opens_the_guide_from_anywhere_and_every_section_can_be_reached() {
+        let mut h = Harness::new();
+        let mut app = App::blank();
+        assert!(!app.guide.open);
+        let f1 = Event::Key {
+            key: Key::F1,
+            physical_key: Some(Key::F1),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(&mut app, vec![f1]);
+        assert!(app.guide.open);
+        for section in 0..crate::guide::Guide::sections() {
+            app.guide.go_to(section);
+            h.frame(&mut app, vec![]);
+            h.frame(&mut app, vec![]);
+            assert!(app.guide.open, "section {section}");
+        }
     }
 }

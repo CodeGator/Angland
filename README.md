@@ -52,7 +52,8 @@ cargo run -p angland-app            # the designer, in a window
 Each release on the [Releases page](https://github.com/CodeGator/Angland/releases) has a Windows
 installer (`.msi`, which also makes `.frx` files open in Angland), a portable zip and a web version.
 
-`samples/sign-in.frx` is a small design to open. For the browser build, see the
+`samples/sign-in.frx` is a small design to open. Press F1 in Angland, or choose Help > User guide, for
+the user guide. For the browser build, see the
 [development notes](docs/development.md).
 
 ## Feedback and contributing

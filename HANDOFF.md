@@ -119,6 +119,10 @@ quotes; git has those.
   and a font whose glyphs panic the reader (**native only**: a browser can't catch the panic, so a damaged
   font can still end a browser session), and `everything::hostile()` (every text nasty) is compiled and
   compared in parity. No secrets in the tree or history.
+- **User guide:** Help > User guide / F1, `angland-app/src/guide.rs`, patterned on Dunbrec's: sections as
+  static text in a window with a contents list, the keys last (`SHORTCUTS`), the README's three pictures.
+  Keep it in step with the app (CONTRIBUTING and the PR template say so); tests fail if a widget kind,
+  palette group or panel is not named in it. Written from the code and not yet read by the owner.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
