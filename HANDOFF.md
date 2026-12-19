@@ -140,7 +140,9 @@ quotes; git has those.
   `angland-app` (the designer; native and browser).
 - **Licence:** GPL-3.0-or-later for everything, by the owner's choice. (Offered and not chosen:
   a permissive licence for the model and runtime crates.)
-- **egui/eframe 0.36**, edition 2024, Rust 1.100.1 pinned in CI.
+- **egui/eframe 0.36**, edition 2024, Rust 1.100.1 pinned in CI. Generated code needs exactly that
+  egui and says so (`angland_codegen::EGUI_VERSION`, in the file's header, the CLI's help and output
+  and the README); a test fails if it and the workspace's `egui` differ, so change both together.
 - **File format:** RON, versioned (`FORMAT_VERSION`); a newer file is refused, not half-read.
   The content is RON text, but files use the extension `.frx` (the owner's choice; not `.ron`, and
   old `.ron` files are no longer offered in the dialogs: rename them).

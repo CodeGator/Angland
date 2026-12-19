@@ -37,6 +37,7 @@ generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts
 
 Exit status: 0 done (or up to date), 1 out of date (--check only), 2 could not do it.
 Warnings about the design are written to the error output.
+The generated code needs one version of egui only, which is named below and in the file itself.
 ";
 
 /// What was asked for.
@@ -96,6 +97,7 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     match command {
         Command::Help => {
             let _ = write!(out, "{USAGE}");
+            let _ = writeln!(out, "Needs egui {}.", angland_codegen::EGUI_VERSION);
             OK
         }
         Command::Version => {
@@ -179,6 +181,11 @@ fn generate(
                     1 => String::new(),
                     n => format!(" and {} font file{}", n - 1, if n == 2 { "" } else { "s" }),
                 }
+            );
+            let _ = writeln!(
+                out,
+                "(the code needs egui {}, and no other version)",
+                angland_codegen::EGUI_VERSION
             );
             OK
         }

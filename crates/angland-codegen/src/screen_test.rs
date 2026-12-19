@@ -42,7 +42,10 @@ pub fn generate_test(doc: &Document, module: &str) -> String {
     ));
     line("//");
     line("//     [dev-dependencies]");
-    line("//     egui_kittest = { version = \"0.36\", features = [\"snapshot\", \"wgpu\"] }");
+    line(&format!(
+        "//     egui_kittest = {{ version = \"{}\", features = [\"snapshot\", \"wgpu\"] }}",
+        crate::EGUI_VERSION
+    ));
     line("//");
     line("// and, beside `mod ui;`:");
     line("//");

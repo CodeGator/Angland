@@ -6,7 +6,8 @@ in egui. It runs as a desktop program and in a web browser.
 Drag widgets from the palette onto the canvas, arrange them in vertical and horizontal layouts,
 set their properties, try the result in Preview, and save it as a `.frx` file. A program can load
 that file at run time with the `angland-runtime` crate, or turn the design into Rust code (Code
-view, File → Export Rust, or `angland-cli generate` from a terminal) that needs only egui. The
+view, File → Export Rust, or `angland-cli generate` from a terminal) that needs only egui, version
+0.36 exactly (the generated file says so at the top). The
 generated code can keep its values in a type of your own program (see `docs/roadmap.md`).
 
 **Status:** version 0.1.0, under construction and unreleased. See [HANDOFF.md](HANDOFF.md).

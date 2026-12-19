@@ -41,6 +41,6 @@ light and dark preview switch.
 
 ## 8. Reaching other projects
 
-- The generated code needs egui 0.36 exactly. Offer other versions, or say plainly which one is
-  needed, before a release.
 - Labels as translation keys, for programs that translate their text.
+- Other versions of egui: the generated code builds only with the one in `EGUI_VERSION`, which it
+  says plainly; supporting more would mean testing every widget against each release.
