@@ -16,6 +16,8 @@ pub(crate) enum Ty {
     Text,
     Flag,
     Number(NumberType),
+    /// A colour, as red, green and blue.
+    Color,
     Choice,
     /// One of the program's own enums, by the path to its type.
     Enum(String),
@@ -26,6 +28,7 @@ impl Ty {
         match self {
             Ty::Text => "String".to_owned(),
             Ty::Flag => "bool".to_owned(),
+            Ty::Color => "[u8; 3]".to_owned(),
             Ty::Number(t) => t.rust().to_owned(),
             Ty::Choice => "usize".to_owned(),
             Ty::Enum(path) => path.clone(),
@@ -36,6 +39,7 @@ impl Ty {
         match self {
             Ty::Text => "text".to_owned(),
             Ty::Flag => "flag".to_owned(),
+            Ty::Color => "color".to_owned(),
             Ty::Number(t) => t.rust().to_owned(),
             Ty::Choice | Ty::Enum(_) => "choice".to_owned(),
         }
@@ -77,6 +81,9 @@ pub(crate) struct Plan {
     enums: HashMap<NodeId, (String, Vec<String>)>,
     /// Where each widget's value is: a place in the state, or a variable of its own.
     place: HashMap<NodeId, String>,
+    /// Each picture of the document: the file it is written to, relative to the code, and how
+    /// many bytes it is.
+    images: HashMap<String, (String, usize)>,
     /// The line that makes a widget's own variable, for a widget with no field to keep its value in.
     prelude: HashMap<NodeId, String>,
 }
@@ -103,6 +110,23 @@ fn value_of<'a>(
     Some(match widget {
         Widget::TextEdit { binding, .. } => (Ty::Text, binding, "String::new()".to_owned()),
         Widget::Checkbox { binding, .. } => (Ty::Flag, binding, "false".to_owned()),
+        Widget::Window { binding, open, .. } | Widget::Modal { binding, open, .. } => {
+            (Ty::Flag, binding, open.to_string())
+        }
+        Widget::Tabs {
+            binding, selected, ..
+        } => (
+            Ty::Choice,
+            binding,
+            (*selected)
+                .min(n.children.len().saturating_sub(1))
+                .to_string(),
+        ),
+        Widget::ColorPicker { binding, value } => (
+            Ty::Color,
+            binding,
+            format!("[{}, {}, {}]", value.0[0], value.0[1], value.0[2]),
+        ),
         Widget::Slider {
             binding,
             min,
@@ -183,6 +207,7 @@ impl Plan {
             enums: HashMap::new(),
             place: HashMap::new(),
             prelude: HashMap::new(),
+            images: HashMap::new(),
         };
 
         if !doc.root_type.trim().is_empty() {
@@ -194,6 +219,24 @@ impl Plan {
                     doc.root_type
                 ));
             }
+        }
+        for (i, picture) in doc.images.iter().enumerate() {
+            let slug: String = picture
+                .name
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_lowercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let ext = angland_model::image_extension(&picture.data).unwrap_or("png");
+            plan.images.insert(
+                picture.name.clone(),
+                (format!("images/{i}_{slug}.{ext}"), picture.data.len()),
+            );
         }
         plan.find_enums(&all);
         if plan.root.is_some() {
@@ -438,6 +481,11 @@ impl Plan {
     /// The line that makes the variable of a widget that has no field, if it needs one.
     pub(crate) fn prelude(&self, id: NodeId) -> Option<&str> {
         self.prelude.get(&id).map(String::as_str)
+    }
+
+    /// Where a picture is written and how big it is, by its name.
+    pub(crate) fn image(&self, name: &str) -> Option<&(String, usize)> {
+        self.images.get(name)
     }
 
     /// What the program's own type is called, when the bindings are fields of one.

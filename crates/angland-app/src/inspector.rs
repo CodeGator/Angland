@@ -35,6 +35,8 @@ impl App {
             });
         let theme_spacing = self.doc.theme.item_spacing;
         let theme = self.doc.theme.clone();
+        let images: Vec<String> = self.doc.images.iter().map(|i| i.name.clone()).collect();
+        let mut import_image = false;
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };
@@ -54,6 +56,13 @@ impl App {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut node.name);
                 ui.end_row();
+
+                if !node.widget.is_container() {
+                    ui.label("Tooltip")
+                        .on_hover_text("Text shown when the pointer rests on it (in Preview and in the program)");
+                    ui.text_edit_singleline(&mut node.tooltip);
+                    ui.end_row();
+                }
 
                 for prop in node.widget.props_mut() {
                     match prop {
@@ -110,6 +119,20 @@ impl App {
                                 }
                             });
                         }
+                        Prop::Color { label, value } => {
+                            ui.label(label);
+                            egui::color_picker::color_edit_button_srgb(ui, &mut value.0);
+                        }
+                        Prop::Side { label, value } => {
+                            ui.label(label);
+                            ComboBox::from_id_salt(("side", id.0))
+                                .selected_text(value.name())
+                                .show_ui(ui, |ui| {
+                                    for side in angland_model::PanelSide::ALL {
+                                        ui.selectable_value(value, side, side.name());
+                                    }
+                                });
+                        }
                         Prop::Role { label, value } => {
                             ui.label(label);
                             ComboBox::from_id_salt(("role", id.0))
@@ -148,6 +171,20 @@ impl App {
                     ui.end_row();
                 }
             });
+
+        if matches!(node.widget, angland_model::Widget::Image { .. }) {
+            ui.add_space(4.0);
+            if ui
+                .button("Keep a picture in the document…")
+                .on_hover_text("PNG or JPEG, up to 4 MB. Name it above to use one already kept.")
+                .clicked()
+            {
+                import_image = true;
+            }
+            if !images.is_empty() {
+                ui.weak(format!("Kept: {}", images.join(", ")));
+            }
+        }
 
         ui.add_space(8.0);
         ui.separator();
@@ -312,6 +349,9 @@ impl App {
                 self.delete_selected();
             }
         });
+        if import_image {
+            self.import_image(ui.ctx());
+        }
     }
 }
 

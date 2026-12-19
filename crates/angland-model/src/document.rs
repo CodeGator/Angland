@@ -17,6 +17,29 @@ pub const FORMAT_VERSION: u32 = 1;
 #[serde(transparent)]
 pub struct NodeId(pub u64);
 
+/// A picture that is kept inside the document, so it travels with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmbeddedImage {
+    /// The name an image widget uses for it.
+    pub name: String,
+    /// The `.png` or `.jpg` file, written to a document as base64 text.
+    #[serde(with = "crate::theme::base64_bytes")]
+    pub data: std::sync::Arc<[u8]>,
+}
+
+/// The file extension for a picture the designer can use, from what the bytes start with: `png`
+/// or `jpg`; `None` for anything else.
+#[must_use]
+pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else {
+        None
+    }
+}
+
 /// What can go wrong reading, writing or editing a document.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -55,12 +78,28 @@ pub struct Node {
     /// How it differs from the theme.
     #[serde(default, skip_serializing_if = "Style::is_default")]
     pub style: Style,
+    /// Text shown when the pointer rests on the widget. Empty: none. Only widgets with nothing
+    /// inside them show one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
     /// The nodes inside this one. Only containers have any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
 }
 
 impl Node {
+    /// The children in the order they are drawn when the design runs: panels first, because what
+    /// is left of the screen is for what comes after them, and the rest as they are listed.
+    pub fn drawn_in_order(&self) -> impl Iterator<Item = &Node> {
+        fn is_panel(n: &&Node) -> bool {
+            matches!(n.widget, Widget::Panel { .. })
+        }
+        self.children
+            .iter()
+            .filter(is_panel)
+            .chain(self.children.iter().filter(|n| !is_panel(n)))
+    }
+
     fn find(&self, id: NodeId) -> Option<&Node> {
         if self.id == id {
             return Some(self);
@@ -102,6 +141,9 @@ pub struct Document {
     /// generated code makes a `State` of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub root_type: String,
+    /// Pictures kept in the document, for image widgets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<EmbeddedImage>,
     /// The top of the tree; always a container.
     pub root: Node,
     #[serde(skip)]
@@ -122,6 +164,7 @@ impl Document {
             version: FORMAT_VERSION,
             theme: Theme::default(),
             root_type: String::new(),
+            images: Vec::new(),
             root: Node {
                 id: NodeId(0),
                 name: "Root".into(),
@@ -132,10 +175,35 @@ impl Document {
                     ..Layout::default()
                 },
                 style: Style::default(),
+                tooltip: String::new(),
                 children: Vec::new(),
             },
             next_id: 1,
         }
+    }
+
+    /// Keeps a picture in the document under a name no other picture has, and returns the name.
+    pub fn add_image(&mut self, wanted: &str, data: std::sync::Arc<[u8]>) -> String {
+        let base = match wanted.trim() {
+            "" => "Image",
+            w => w,
+        };
+        let taken = |name: &str| {
+            self.images
+                .iter()
+                .any(|i| i.name.eq_ignore_ascii_case(name))
+        };
+        let mut name = base.to_owned();
+        let mut n = 2;
+        while taken(&name) {
+            name = format!("{base} ({n})");
+            n += 1;
+        }
+        self.images.push(EmbeddedImage {
+            name: name.clone(),
+            data,
+        });
+        name
     }
 
     /// A new node of `kind`, not yet in the tree, with an id of its own.
@@ -146,6 +214,7 @@ impl Document {
             widget: Widget::new(kind),
             layout: Layout::starting(kind),
             style: Style::default(),
+            tooltip: String::new(),
             children: Vec::new(),
         }
     }
@@ -222,6 +291,9 @@ impl Document {
         if clash {
             return Err(Error::NotAllowed("that widget's id is already in use"));
         }
+        if matches!(node.widget, Widget::Panel { .. }) && parent != self.root.id {
+            return Err(Error::NotAllowed("a panel can only go in the top layout"));
+        }
         let p = self.get_mut(parent).ok_or(Error::NoSuchNode)?;
         if !p.widget.is_container() {
             return Err(Error::NotAllowed("only layouts can hold widgets"));
@@ -259,6 +331,14 @@ impl Document {
             .is_some_and(|p| p.widget.is_container())
         {
             return Err(Error::NotAllowed("only layouts can hold widgets"));
+        }
+        if new_parent != self.root.id
+            && self
+                .get(id)
+                .is_some_and(|n| matches!(n.widget, Widget::Panel { .. }))
+        {
+            // Checked before it is taken out: a node that fails to go in would be lost.
+            return Err(Error::NotAllowed("a panel can only go in the top layout"));
         }
         let index = if old_parent == new_parent && index > old_index {
             index - 1
@@ -341,7 +421,18 @@ impl Document {
         let mut max = 0;
         doc.theme.clamp();
         doc.root.clamp_layouts();
+        let root_id = doc.root.id;
         doc.walk(|n| {
+            if n.id != root_id
+                && n.children
+                    .iter()
+                    .any(|c| matches!(c.widget, Widget::Panel { .. }))
+            {
+                problem = Some(format!(
+                    "\"{}\" has a panel inside it, which can only go in the top layout",
+                    n.name
+                ));
+            }
             if !seen.insert(n.id) {
                 problem = Some(format!("the id {} is used twice", n.id.0));
             }
@@ -679,5 +770,50 @@ mod tests {
         let text = doc.to_ron().unwrap();
         assert_eq!(Document::from_ron(&text).unwrap(), doc);
         assert!(Document::from_ron(&plain).is_ok());
+    }
+
+    #[test]
+    fn a_panel_only_goes_in_the_top_layout() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let group = doc.create(Kind::Group);
+        let group_id = group.id;
+        doc.insert(root, 0, group).unwrap();
+        let panel = doc.create(Kind::Panel);
+        let panel_id = panel.id;
+        assert!(doc.insert(group_id, 0, panel.clone()).is_err());
+        doc.insert(root, 0, panel).unwrap();
+        assert!(doc.move_node(panel_id, group_id, 0).is_err());
+        // Panels are drawn before everything else.
+        let order: Vec<NodeId> = doc.root.drawn_in_order().map(|n| n.id).collect();
+        assert_eq!(order, [panel_id, group_id]);
+    }
+
+    #[test]
+    fn a_file_with_a_panel_inside_a_group_is_refused() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let group = doc.create(Kind::Group);
+        let group_id = group.id;
+        doc.insert(root, 0, group).unwrap();
+        // Put it there behind the checks' backs, as a hand-edited file could.
+        let panel = doc.create(Kind::Panel);
+        doc.get_mut(group_id).unwrap().children.push(panel);
+        let text = doc.to_ron().unwrap();
+        assert!(Document::from_ron(&text).is_err());
+    }
+
+    #[test]
+    fn pictures_are_kept_under_their_own_names_and_survive_a_save() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        assert_eq!(image_extension(&png), Some("png"));
+        assert_eq!(image_extension(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+        assert_eq!(image_extension(b"GIF89a"), None);
+        let mut doc = Document::new();
+        assert_eq!(doc.add_image("Logo", png.to_vec().into()), "Logo");
+        assert_eq!(doc.add_image("logo", png.to_vec().into()), "logo (2)");
+        assert_eq!(doc.add_image(" ", png.to_vec().into()), "Image");
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(back.images, doc.images);
     }
 }

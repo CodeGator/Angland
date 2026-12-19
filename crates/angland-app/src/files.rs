@@ -23,6 +23,8 @@ pub(crate) enum Event {
     },
     /// A font file was picked and read.
     FontOpened { file_name: String, bytes: Vec<u8> },
+    /// A picture was chosen to keep in the document.
+    ImageOpened { file_name: String, bytes: Vec<u8> },
     /// The Rust code and its fonts were written to a folder.
     Exported { folder: String, files: usize },
     /// The user closed the save dialog without saving.
@@ -92,6 +94,26 @@ impl Files {
             };
             let bytes = file.read().await;
             let _ = tx.send(Event::FontOpened {
+                file_name: file.file_name(),
+                bytes,
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks the user for a picture to keep in the document.
+    pub(crate) fn open_image(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Pictures (*.png, *.jpg)", &["png", "jpg", "jpeg"])
+                .pick_file()
+                .await
+            else {
+                return;
+            };
+            let bytes = file.read().await;
+            let _ = tx.send(Event::ImageOpened {
                 file_name: file.file_name(),
                 bytes,
             });

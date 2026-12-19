@@ -148,6 +148,15 @@ fn extent(size: Dim, room: f32) -> Option<f32> {
     }
 }
 
+/// Runs `body`, which draws a widget, and gives the widget `text` as its tooltip. The pointer
+/// is still the widget's own: this only watches it.
+fn tooltip(ui: &mut Ui, id: u64, text: &str, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    let rect = body(ui);
+    let id = ui.id().with(("angland-tooltip", id));
+    ui.interact(rect, id, egui::Sense::hover()).on_hover_text(text);
+    rect
+}
+
 /// A widget with nothing inside it, in the size it was asked for. `body` is told the width and
 /// height it is to be, where one was set.
 fn sized_leaf(

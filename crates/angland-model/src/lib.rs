@@ -13,6 +13,7 @@ mod theme;
 mod widget;
 
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
+pub use document::{EmbeddedImage, image_extension};
 pub use history::History;
 pub use layout::{Align, Content, Layout, Sides, Size};
 pub use paths::{is_binding_path, is_function_path, is_type_path, is_variant_name};
@@ -21,4 +22,4 @@ pub use theme::{
     BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,
     bundled_font_files,
 };
-pub use widget::{Category, Flow, Kind, NumberType, Prop, TextRole, Widget};
+pub use widget::{Category, Flow, Kind, NumberType, PanelSide, Prop, TextLook, TextRole, Widget};

@@ -237,7 +237,15 @@ mod tests {
         let ctx = egui::Context::default();
         let mut state = State::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            show(ui, &doc, &mut state, Options { design: true });
+            show(
+                ui,
+                &doc,
+                &mut state,
+                Options {
+                    design: true,
+                    ..Options::default()
+                },
+            );
         });
         // Nothing paints this frame, so there is nothing to hand on.
         output.textures_delta.clear();
@@ -332,7 +340,13 @@ mod tests {
         let root = doc.root.id;
         let mut leaves = Vec::new();
         for kind in Kind::ALL {
-            let node = doc.create(kind);
+            let mut node = doc.create(kind);
+            // A window or dialog is only drawn while it is open.
+            if let angland_model::Widget::Window { open, .. }
+            | angland_model::Widget::Modal { open, .. } = &mut node.widget
+            {
+                *open = true;
+            }
             let id = node.id;
             doc.insert(root, usize::MAX, node).unwrap();
             if kind.is_container() {
@@ -348,11 +362,24 @@ mod tests {
             // Two frames: the first sizes things, the second shows them settled.
             for _ in 0..2 {
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    show(ui, &doc, &mut state, Options { design });
+                    show(
+                        ui,
+                        &doc,
+                        &mut state,
+                        Options {
+                            design,
+                            ..Options::default()
+                        },
+                    );
                 });
                 output.textures_delta.clear();
             }
             for id in &leaves {
+                // A window or dialog has no place in the layout, so it is nowhere to be pointed at.
+                let floating = doc.get(*id).is_some_and(|n| n.widget.is_floating());
+                if floating && !design {
+                    continue;
+                }
                 let rect = state.rect_of(*id);
                 assert!(rect.is_some(), "design={design}: {id:?} was not drawn");
             }

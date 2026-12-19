@@ -39,6 +39,8 @@ fn main() {
     names.push("everything".to_owned());
     write(&out_dir, "plain", &everything::plain());
     names.push("plain".to_owned());
+    write(&out_dir, "images", &everything::images());
+    names.push("images".to_owned());
 
     let mut all = String::new();
     for name in &names {
@@ -88,7 +90,9 @@ fn write(out_dir: &Path, name: &str, doc: &angland_model::Document) {
     }
     std::fs::create_dir_all(folder.join("fonts")).expect("creatable");
     std::fs::write(folder.join("ui.rs"), &generated.code).expect("writable");
-    for font in &generated.fonts {
-        std::fs::write(folder.join(&font.path), &font.data).expect("writable");
+    for font in generated.fonts.iter().chain(&generated.images) {
+        let path = folder.join(&font.path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("creatable");
+        std::fs::write(path, &font.data).expect("writable");
     }
 }

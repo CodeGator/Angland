@@ -57,6 +57,13 @@ quotes; git has those.
   show or hide each, and Reset layout restores the default. The arrangement is saved in eframe's
   storage (`LAYOUT_KEY`, now v2; a saved one with a pane twice is ignored). There is no "mode"
   any more: Code and Preview can sit beside Design.
+- **More widgets (item 4):** tooltips, label text marks, colour picker (`[u8; 3]`), tabs, window,
+  modal and panel containers, and Image. Window, modal and panel are drawn outside their layout
+  when running (`Widget::is_floating`; boxes in the designer); a panel can only be a child of the
+  root and is drawn first (`Node::drawn_in_order`). A window and modal set the context's style for
+  the time they draw (the title bar comes from it). Images are PNG/JPEG kept in the document
+  (`Document::images`), written to `images/` beside the generated code; the program installs
+  `egui_extras::install_image_loaders`. Parity compares everything but pictures (decoded on a thread).
 - **Icons:** the palette (icon-only buttons, name in the hover tip) and the widget list use the
   Phosphor font (`egui-phosphor` 0.14, matches egui 0.36; `angland-app/src/icons.rs` maps Kind to
   icon). The runtime replaces egui's fonts as a whole, so the app registers the font with

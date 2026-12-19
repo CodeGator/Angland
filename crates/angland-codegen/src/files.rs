@@ -29,14 +29,14 @@ pub fn write(code_path: &Path, generated: &Generated) -> Result<usize, String> {
         std::fs::create_dir_all(dir).map_err(|e| fail(dir, e))?;
     }
     std::fs::write(code_path, &generated.code).map_err(|e| fail(code_path, e))?;
-    for font in &generated.fonts {
+    for font in generated.fonts.iter().chain(&generated.images) {
         let path = dir.join(&font.path);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| fail(parent, e))?;
         }
         std::fs::write(&path, &font.data).map_err(|e| fail(&path, e))?;
     }
-    Ok(1 + generated.fonts.len())
+    Ok(1 + generated.fonts.len() + generated.images.len())
 }
 
 /// What is different between what is on disk and what [`write`] would write: one sentence for each
@@ -53,7 +53,7 @@ pub fn stale(code_path: &Path, generated: &Generated) -> Vec<String> {
         Err(_) => problems.push(format!("{} is missing", code_path.display())),
     }
     let dir = code_path.parent().unwrap_or_else(|| Path::new(""));
-    for font in &generated.fonts {
+    for font in generated.fonts.iter().chain(&generated.images) {
         let path = dir.join(&font.path);
         match std::fs::read(&path) {
             Ok(data) if data == font.data => {}
@@ -83,6 +83,7 @@ mod tests {
                 path: "fonts/a.ttf".into(),
                 data: vec![0, 1, 0, 0],
             }],
+            images: Vec::new(),
             warnings: Vec::new(),
         }
     }

@@ -3,7 +3,7 @@
 //! Each writes the body of a closure that ends in the `Rect` it used, as the designer's
 //! renderer does.
 
-use angland_model::{Align, Flow, Node, Size, TextRole, Widget, is_function_path};
+use angland_model::{Align, Flow, Node, PanelSide, Size, TextRole, Widget, is_function_path};
 
 use crate::plan::{Plan, limits, number_literal};
 use crate::{Around, Out, dim, effective_align, fl, lit, margin, row_cross};
@@ -43,6 +43,98 @@ pub(crate) fn container(out: &mut Out, plan: &Plan, n: &Node, width: Size, heigh
     }
 }
 
+/// A window or modal dialog, drawn over the rest while its flag is true.
+pub(crate) fn floating(out: &mut Out, plan: &Plan, n: &Node) {
+    if let Widget::Panel {
+        side,
+        size,
+        resizable,
+    } = &n.widget
+    {
+        let across = matches!(side, PanelSide::Left | PanelSide::Right);
+        // egui takes a panel's default size as a width to wrap at, and then fits it to its
+        // contents; a size that holds is the contents' smallest size, or an exact one.
+        out.line("let frame = egui::Frame::side_top_panel(ui.style());");
+        out.line(&format!(
+            "let inner = ({} - frame.total_margin().sum()[{}]).max(0.0);",
+            fl(*size),
+            usize::from(!across)
+        ));
+        out.open(&format!(
+            "egui::Panel::{}(egui::Id::new((\"angland-panel\", {}u64)))",
+            side.constructor(),
+            n.id.0
+        ));
+        if *resizable {
+            out.line(&format!(".default_size({})", fl(*size)));
+            out.line(".resizable(true)");
+        } else {
+            out.line(&format!(".exact_size({})", fl(*size)));
+            out.line(".resizable(false)");
+        }
+        out.line(".frame(frame)");
+        out.open(".show(ui, |ui| {");
+        out.line(&format!(
+            "ui.set_min_{}(inner);",
+            if across { "width" } else { "height" }
+        ));
+        out.open("ui.vertical(|ui| {");
+        place_children(out, plan, n, Size::Natural, Size::Natural);
+        out.close("});");
+        out.close("});");
+        out.dedent();
+        return;
+    }
+    let field = plan.place(n.id);
+    out.line(&format!("let mut open = {field};"));
+    out.open("if open {");
+    // What is drawn over the rest is the context's, not this ui's (the title bar and the room
+    // around the contents come from its style), so the context has the document's style for as
+    // long as it takes to draw.
+    out.line("let style = ui.style().clone();");
+    out.line("let ctx = ui.ctx().clone();");
+    out.line("let before = ctx.global_style();");
+    out.line("ctx.set_global_style(style.clone());");
+    match &n.widget {
+        Widget::Window { title, .. } => {
+            out.open(&format!("egui::Window::new({})", lit(title)));
+            out.line(&format!(
+                ".id(egui::Id::new((\"angland-window\", {}u64)))",
+                n.id.0
+            ));
+            out.line(".frame(egui::Frame::window(&style))");
+            out.line(".open(&mut open)");
+            out.open(".show(&ctx, |ui| {");
+            out.open("ui.vertical(|ui| {");
+            place_children(out, plan, n, Size::Natural, Size::Natural);
+            out.close("});");
+            out.close("});");
+            out.dedent();
+        }
+        Widget::Modal { width, .. } => {
+            out.open(&format!(
+                "let response = egui::Modal::new(egui::Id::new((\"angland-modal\", {}u64)))",
+                n.id.0
+            ));
+            out.line(".frame(egui::Frame::popup(&style))");
+            out.open(".show(&ctx, |ui| {");
+            out.line(&format!("ui.set_width({});", fl(width.clamp(80.0, 2000.0))));
+            out.open("ui.vertical(|ui| {");
+            place_children(out, plan, n, Size::Natural, Size::Natural);
+            out.close("});");
+            out.close("});");
+            out.dedent();
+            out.open("if response.should_close() {");
+            out.line("open = false;");
+            out.close("}");
+        }
+        _ => {}
+    }
+    out.line("ctx.set_global_style(before);");
+    out.line(&format!("{field} = open;"));
+    out.close("}");
+}
+
 fn fit(out: &mut Out, width: Size, height: Size) {
     if width != Size::Natural || height != Size::Natural {
         out.line(&format!("fit_inside(ui, {}, {});", dim(width), dim(height)));
@@ -54,7 +146,7 @@ fn children(out: &mut Out, plan: &Plan, n: &Node) {
         Widget::Grid { columns, .. } => Some(columns.max(1)),
         _ => None,
     };
-    for (i, child) in n.children.iter().enumerate() {
+    for (i, child) in n.drawn_in_order().enumerate() {
         out.line(&format!("{}(ui, state, actions);", plan.function(child.id)));
         if let Some(columns) = columns
             && (i + 1) % columns == 0
@@ -86,7 +178,7 @@ fn place_children(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Siz
             flow == Flow::Row
         ));
         out.line("let mut used = Rect::NOTHING;");
-        for child in &n.children {
+        for child in n.drawn_in_order() {
             out.line(&format!(
                 "used = used.union({}(ui, state, actions));",
                 plan.function(child.id)
@@ -180,6 +272,34 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             out.line("None => response.header_response.rect,");
             out.close("}");
         }
+        // Drawn over the rest, not here: see `floating`.
+        Widget::Window { .. } | Widget::Modal { .. } | Widget::Panel { .. } => {}
+        Widget::Tabs { .. } => {
+            let field = plan.place(n.id);
+            out.open("ui.vertical(|ui| {");
+            fit(out, width, height);
+            out.open("ui.horizontal_wrapped(|ui| {");
+            for (i, page) in n.children.iter().enumerate() {
+                out.line(&format!(
+                    "ui.selectable_value(&mut {field}, {i}, {});",
+                    lit(&page.name)
+                ));
+            }
+            out.close("});");
+            out.line("ui.separator();");
+            out.open(&format!("match {field} {{"));
+            for (i, page) in n.children.iter().enumerate() {
+                out.line(&format!(
+                    "{i} => {{ {}(ui, state, actions); }}",
+                    plan.function(page.id)
+                ));
+            }
+            out.line("_ => {}");
+            out.close("}");
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
         Widget::ScrollArea => {
             out.line("let room = ui.available_size();");
             out.line("let mut area = egui::ScrollArea::vertical()");
@@ -223,7 +343,18 @@ pub(crate) fn leaf(out: &mut Out, plan: &Plan, n: &Node, parent: Flow, width: Si
     } else {
         out.line("let (w, h): (Option<f32>, Option<f32>) = (None, None);");
     }
+    let tooltip = !n.tooltip.is_empty();
+    if tooltip {
+        out.open(&format!(
+            "tooltip(ui, {}, {}, |ui| {{",
+            n.id.0,
+            lit(&n.tooltip)
+        ));
+    }
     body(out, plan, n, parent);
+    if tooltip {
+        out.close("})");
+    }
     if sized {
         out.close("})");
     }
@@ -268,15 +399,28 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
         out.line(line);
     }
     match &n.widget {
-        Widget::Label { text, role } => {
+        Widget::Label { text, role, look } => {
             let style = match role {
                 TextRole::Body => "Body",
                 TextRole::Heading => "Heading",
                 TextRole::Small => "Small",
                 TextRole::Monospace => "Monospace",
             };
+            let mut marks = String::new();
+            if look.strong {
+                marks.push_str(".strong()");
+            }
+            if look.italic {
+                marks.push_str(".italics()");
+            }
+            if look.underline {
+                marks.push_str(".underline()");
+            }
+            if look.strikethrough {
+                marks.push_str(".strikethrough()");
+            }
             out.line(&format!(
-                "ui.label(egui::RichText::new({}).text_style(egui::TextStyle::{style})).rect",
+                "ui.label(egui::RichText::new({}).text_style(egui::TextStyle::{style}){marks}).rect",
                 lit(text)
             ));
         }
@@ -313,6 +457,21 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
         }
         Widget::Checkbox { text, .. } => {
             out.line(&format!("ui.checkbox(&mut {field}, {}).rect", lit(text)));
+        }
+        Widget::Image { image } => match plan.image(image) {
+            Some((path, len)) => {
+                out.line(&format!(
+                    "ui.add(egui::Image::from_bytes({}, include_bytes!({})).max_size(egui::vec2(w.unwrap_or(f32::INFINITY), h.unwrap_or(f32::INFINITY)))).rect",
+                    lit(&format!("bytes://angland/{image}/{len}")),
+                    lit(path)
+                ));
+            }
+            None => out.line("ui.weak(\"(no image)\").rect"),
+        },
+        Widget::ColorPicker { .. } => {
+            out.line(&format!(
+                "egui::color_picker::color_edit_button_srgb(ui, &mut {field}).rect"
+            ));
         }
         Widget::Hyperlink { text, url } => {
             // Only web addresses are opened, as in the designer.

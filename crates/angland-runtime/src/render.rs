@@ -4,7 +4,9 @@
 //! vertical parent, and its size. What is inside them is the widget itself ([`leaf`]) or a layout
 //! ([`container`]).
 
-use angland_model::{Align, Document, Flow, Layout, Node, Sides, Size, TextRole, Widget};
+use angland_model::{
+    Align, Document, Flow, Layout, Node, NodeId, PanelSide, Sides, Size, TextRole, Widget,
+};
 use egui::{Color32, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 
 use crate::state::State;
@@ -12,6 +14,9 @@ use crate::state::State;
 /// How [`show`] draws.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
+    /// In the designer, the widget that is selected. A tabs widget shows the page it is on, so
+    /// that it can be seen and edited.
+    pub reveal: Option<NodeId>,
     /// Draw for editing: outline layouts, give empty ones some room and keep collapsing headers
     /// open, so that each is something to aim at. Sizes stay as they will be.
     pub design: bool,
@@ -24,6 +29,16 @@ pub struct Options {
 pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
     state.rects.clear();
     crate::theme::ensure_fonts(ui.ctx(), &doc.theme);
+    // The pictures of image widgets: egui reads them from bytes, with its loaders installed.
+    egui_extras::install_image_loaders(ui.ctx());
+    let pictures: std::sync::Arc<Vec<(String, std::sync::Arc<[u8]>)>> = std::sync::Arc::new(
+        doc.images
+            .iter()
+            .map(|i| (i.name.clone(), i.data.clone()))
+            .collect(),
+    );
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new("angland-images"), pictures));
     let style = std::sync::Arc::new(crate::theme::style_of(ui.ctx(), &doc.theme));
     ui.scope(|ui| {
         ui.set_style(style.clone());
@@ -58,6 +73,12 @@ struct Around {
 
 /// Draws a node, and says what space it took up, margins included.
 fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around: Around) -> Rect {
+    if n.widget.is_floating() && !options.design {
+        // Over the rest, not in the layout: the place it was put in only says where it is in the
+        // tree.
+        floating(ui, n, state, options);
+        return Rect::NOTHING;
+    }
     let parent = around.flow;
     let l = n.layout;
     let align = if l.align.is_auto() {
@@ -268,8 +289,29 @@ fn sized_leaf(
     .inner
 }
 
-/// A widget with nothing inside it. `w` and `h` are the size it is to be, where one was set.
+/// A widget with nothing inside it, and the tooltip it was given, which shows in the preview. (On
+/// the canvas the pointer is for selecting.)
 fn leaf(
+    ui: &mut Ui,
+    n: &Node,
+    state: &mut State,
+    options: Options,
+    parent: Flow,
+    w: Option<f32>,
+    h: Option<f32>,
+) -> Rect {
+    let rect = leaf_body(ui, n, state, options, parent, w, h);
+    if !n.tooltip.is_empty() && !options.design {
+        // Over the widget, which still gets its own hovering and clicks.
+        let id = ui.id().with(("angland-tooltip", n.id));
+        ui.interact(rect, id, Sense::hover())
+            .on_hover_text(n.tooltip.as_str());
+    }
+    rect
+}
+
+/// What the widget itself draws. `w` and `h` are the size it is to be, where one was set.
+fn leaf_body(
     ui: &mut Ui,
     n: &Node,
     state: &mut State,
@@ -280,15 +322,27 @@ fn leaf(
 ) -> Rect {
     let key = State::key(n);
     match &n.widget {
-        Widget::Label { text, role } => {
+        Widget::Label { text, role, look } => {
             let style = match role {
                 TextRole::Body => egui::TextStyle::Body,
                 TextRole::Heading => egui::TextStyle::Heading,
                 TextRole::Small => egui::TextStyle::Small,
                 TextRole::Monospace => egui::TextStyle::Monospace,
             };
-            ui.label(egui::RichText::new(text.as_str()).text_style(style))
-                .rect
+            let mut rich = egui::RichText::new(text.as_str()).text_style(style);
+            if look.strong {
+                rich = rich.strong();
+            }
+            if look.italic {
+                rich = rich.italics();
+            }
+            if look.underline {
+                rich = rich.underline();
+            }
+            if look.strikethrough {
+                rich = rich.strikethrough();
+            }
+            ui.label(rich).rect
         }
         Widget::Button { text, action } => {
             let response = ui.button(text.as_str());
@@ -320,6 +374,31 @@ fn leaf(
         Widget::Checkbox { text, .. } => {
             let flag = state.values.flags.entry(key).or_default();
             ui.checkbox(flag, text.as_str()).rect
+        }
+        Widget::Image { image } => {
+            let pictures = ui.ctx().data(|d| {
+                d.get_temp::<std::sync::Arc<Vec<(String, std::sync::Arc<[u8]>)>>>(egui::Id::new(
+                    "angland-images",
+                ))
+            });
+            let found = pictures.and_then(|list| {
+                list.iter()
+                    .find(|(name, _)| name == image)
+                    .map(|(_, data)| data.clone())
+            });
+            match found {
+                Some(data) => {
+                    let uri = format!("bytes://angland/{image}/{}", data.len());
+                    let picture = egui::Image::from_bytes(uri, egui::load::Bytes::from(data))
+                        .max_size(vec2(w.unwrap_or(f32::INFINITY), h.unwrap_or(f32::INFINITY)));
+                    ui.add(picture).rect
+                }
+                None => ui.weak("(no image)").rect,
+            }
+        }
+        Widget::ColorPicker { value, .. } => {
+            let rgb = state.values.colors.entry(key).or_insert(value.0);
+            egui::color_picker::color_edit_button_srgb(ui, rgb).rect
         }
         Widget::Hyperlink { text, url } => {
             // Only web addresses are opened: a file from elsewhere shouldn't be able to point a
@@ -555,7 +634,14 @@ fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Options) -> Rect 
         id: n.id.0,
     };
     let mut used = Rect::NOTHING;
-    for (i, child) in n.children.iter().enumerate() {
+    // Running, panels come first (they take their edge of what is left); in the designer they are
+    // boxes in the list, in the order listed.
+    let order: Vec<&Node> = if options.design {
+        n.children.iter().collect()
+    } else {
+        n.drawn_in_order().collect()
+    };
+    for (i, child) in order.into_iter().enumerate() {
         used = used.union(node(ui, child, state, options, around));
         if let Some(columns) = columns
             && (i + 1) % columns == 0
@@ -679,6 +765,102 @@ fn container(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fi
     rect
 }
 
+/// A window or modal dialog, drawn over the rest while its flag is true.
+fn floating(ui: &mut Ui, n: &Node, state: &mut State, options: Options) {
+    if let Widget::Panel {
+        side,
+        size,
+        resizable,
+    } = &n.widget
+    {
+        let id = egui::Id::new(("angland-panel", n.id.0));
+        let panel = match side {
+            PanelSide::Top => egui::Panel::top(id),
+            PanelSide::Bottom => egui::Panel::bottom(id),
+            PanelSide::Left => egui::Panel::left(id),
+            PanelSide::Right => egui::Panel::right(id),
+        };
+        let fit = Fit {
+            width: Size::Natural,
+            height: Size::Natural,
+        };
+        // egui takes a panel's default size as a width to wrap at, and then fits it to its
+        // contents; a size that holds is the contents' smallest size, or an exact one.
+        let frame = egui::Frame::side_top_panel(ui.style());
+        let across = matches!(side, PanelSide::Left | PanelSide::Right);
+        let inner = (*size - frame.total_margin().sum()[usize::from(!across)]).max(0.0);
+        let panel = if *resizable {
+            panel.default_size(*size).resizable(true)
+        } else {
+            panel.exact_size(*size).resizable(false)
+        };
+        let shown = panel.frame(frame).show(ui, |ui| {
+            if across {
+                ui.set_min_width(inner);
+            } else {
+                ui.set_min_height(inner);
+            }
+            ui.vertical(|ui| place_children(ui, n, state, options, fit));
+        });
+        state.record(n.id, shown.response.rect);
+        return;
+    }
+    let key = State::key(n);
+    let start = matches!(
+        n.widget,
+        Widget::Window { open: true, .. } | Widget::Modal { open: true, .. }
+    );
+    let mut open = *state.values.flags.entry(key.clone()).or_insert(start);
+    if !open {
+        return;
+    }
+    // The window is the context's, not this ui's, so it is given the document's look.
+    let style = ui.style().clone();
+    let fit = Fit {
+        width: Size::Natural,
+        height: Size::Natural,
+    };
+    // What is drawn over the rest is the context's, not this ui's (the title bar and the room
+    // around the contents come from its style), so the context has the document's style for as
+    // long as it takes to draw.
+    let ctx = ui.ctx().clone();
+    let before = ctx.global_style();
+    ctx.set_global_style(style.clone());
+    match &n.widget {
+        Widget::Window { title, .. } => {
+            egui::Window::new(title.as_str())
+                .id(egui::Id::new(("angland-window", n.id.0)))
+                .frame(egui::Frame::window(&style))
+                .open(&mut open)
+                .show(&ctx, |ui| {
+                    ui.vertical(|ui| place_children(ui, n, state, options, fit));
+                });
+        }
+        Widget::Modal { width, .. } => {
+            let response = egui::Modal::new(egui::Id::new(("angland-modal", n.id.0)))
+                .frame(egui::Frame::popup(&style))
+                .show(&ctx, |ui| {
+                    ui.set_width(width.clamp(80.0, 2000.0));
+                    ui.vertical(|ui| place_children(ui, n, state, options, fit));
+                });
+            if response.should_close() {
+                open = false;
+            }
+        }
+        _ => {}
+    }
+    ctx.set_global_style(before);
+    state.values.flags.insert(key, open);
+}
+
+/// The number of the page of `tabs` that is, or holds, the widget `id`.
+fn page_holding(tabs: &Node, id: NodeId) -> Option<usize> {
+    fn has(n: &Node, id: NodeId) -> bool {
+        n.id == id || n.children.iter().any(|c| has(c, id))
+    }
+    tabs.children.iter().position(|page| has(page, id))
+}
+
 /// Each kind of layout draws itself its own way.
 fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit) -> Rect {
     match &n.widget {
@@ -744,6 +926,66 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
                 Some(body) => response.header_response.rect.union(body.rect),
                 None => response.header_response.rect,
             }
+        }
+        Widget::Window { .. } | Widget::Modal { .. } | Widget::Panel { .. } => {
+            // Only in the designer: a box where it was put, to edit it in.
+            let what = match &n.widget {
+                Widget::Window { title, .. } => format!("Window: {title}"),
+                Widget::Panel { side, .. } => format!("Panel: {}", side.name().to_lowercase()),
+                _ => "Modal dialog".to_owned(),
+            };
+            ui.group(|ui| {
+                ui.vertical(|ui| {
+                    fit_inside(ui, fit);
+                    ui.strong(what);
+                    ui.separator();
+                    place_children(ui, n, state, options, fit);
+                })
+            })
+            .response
+            .rect
+        }
+        Widget::Tabs { selected, .. } => {
+            let key = State::key(n);
+            let last = n.children.len().saturating_sub(1);
+            let mut at = *state
+                .values
+                .choices
+                .entry(key.clone())
+                .or_insert((*selected).min(last));
+            if options.design
+                && let Some(page) = options.reveal.and_then(|id| page_holding(n, id))
+            {
+                at = page;
+            }
+            let rect = ui
+                .vertical(|ui| {
+                    fit_inside(ui, fit);
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, page) in n.children.iter().enumerate() {
+                            ui.selectable_value(&mut at, i, page.name.as_str());
+                        }
+                    });
+                    ui.separator();
+                    match n.children.get(at) {
+                        Some(page) => {
+                            let around = Around {
+                                flow: Flow::Column,
+                                cross: n.layout.content.across,
+                                id: n.id.0,
+                            };
+                            node(ui, page, state, options, around);
+                        }
+                        None if options.design => {
+                            ui.weak("drop a page here");
+                        }
+                        None => {}
+                    }
+                })
+                .response
+                .rect;
+            state.values.choices.insert(key, at);
+            rect
         }
         Widget::ScrollArea => {
             let room = ui.available_size();
@@ -970,7 +1212,13 @@ mod tests {
         let button_id = button.id;
         doc.insert(root, 0, row).unwrap();
         doc.insert(row_id, 0, button).unwrap();
-        let design = draw(&doc, Options { design: true });
+        let design = draw(
+            &doc,
+            Options {
+                design: true,
+                ..Options::default()
+            },
+        );
         let preview = draw(&doc, Options::default());
         assert!((rect(&design, row_id).width() - rect(&design, button_id).width()).abs() < 2.0);
         assert!((rect(&design, row_id).width() - rect(&preview, row_id).width()).abs() < 2.0);
@@ -1020,8 +1268,17 @@ mod tests {
                 }),
             };
             for design in [true, false] {
-                let state = draw(&doc, Options { design });
-                assert!(state.rect_of(id).is_some(), "{kind:?}");
+                let state = draw(
+                    &doc,
+                    Options {
+                        design,
+                        ..Options::default()
+                    },
+                );
+                // A window or dialog has no place in the layout when it is shown.
+                if design || !kind.is_container() || !doc.get(id).unwrap().widget.is_floating() {
+                    assert!(state.rect_of(id).is_some(), "{kind:?}");
+                }
             }
         }
     }
@@ -1383,6 +1640,7 @@ mod tests {
             label.widget = Widget::Label {
                 text: text.into(),
                 role: angland_model::TextRole::Body,
+                look: angland_model::TextLook::default(),
             };
             labels.push(label.id);
             doc.insert(col_id, i, label).unwrap();
@@ -1402,5 +1660,162 @@ mod tests {
                 "wrapped: {r:?}, one line is {one_line}"
             );
         }
+    }
+
+    #[test]
+    fn a_tooltip_does_not_take_the_clicks_from_its_widget() {
+        let (mut doc, id) = one(Kind::Button, |_| {});
+        let node = doc.get_mut(id).unwrap();
+        node.tooltip = "Does it".into();
+        if let Widget::Button { action, .. } = &mut node.widget {
+            *action = "go".into();
+        }
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        let run = |ctx: &egui::Context, state: &mut State, events: Vec<egui::Event>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| show(ui, &doc, state, Options::default()));
+            out.textures_delta.clear();
+        };
+        for _ in 0..2 {
+            run(&ctx, &mut state, vec![]);
+        }
+        let at = state.rect_of(id).unwrap().center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&ctx, &mut state, vec![egui::Event::PointerMoved(at)]);
+        run(&ctx, &mut state, vec![button(true)]);
+        run(&ctx, &mut state, vec![button(false)]);
+        assert_eq!(state.fired, ["go"]);
+    }
+
+    #[test]
+    fn tabs_show_one_page_and_the_designer_shows_the_page_you_are_on() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let tabs = doc.create(Kind::Tabs);
+        let tabs_id = tabs.id;
+        doc.insert(root, 0, tabs).unwrap();
+        let mut pages = Vec::new();
+        for (i, name) in ["One", "Two"].into_iter().enumerate() {
+            let mut page = doc.create(Kind::Vertical);
+            page.name = name.into();
+            let id = page.id;
+            doc.insert(tabs_id, i, page).unwrap();
+            let label = doc.create(Kind::Label);
+            pages.push((id, label.id));
+            doc.insert(id, 0, label).unwrap();
+        }
+        let shown = draw(&doc, Options::default());
+        assert!(
+            shown.rect_of(pages[0].1).is_some(),
+            "the first page is shown"
+        );
+        assert!(shown.rect_of(pages[1].1).is_none(), "and only that");
+
+        let design = draw(
+            &doc,
+            Options {
+                design: true,
+                reveal: Some(pages[1].1),
+            },
+        );
+        assert!(
+            design.rect_of(pages[1].1).is_some(),
+            "the page of the selection"
+        );
+        assert!(design.rect_of(pages[0].1).is_none());
+    }
+
+    #[test]
+    fn a_window_and_a_modal_draw_their_contents_while_their_flag_is_true() {
+        for kind in [Kind::Window, Kind::Modal] {
+            let mut doc = Document::new();
+            let root = doc.root.id;
+            let mut shell = doc.create(kind);
+            match &mut shell.widget {
+                Widget::Window { open, .. } | Widget::Modal { open, .. } => *open = true,
+                _ => {}
+            }
+            let shell_id = shell.id;
+            doc.insert(root, 0, shell).unwrap();
+            let mut label = doc.create(Kind::Label);
+            if let Widget::Label { text, .. } = &mut label.widget {
+                *text = "Hello there".into();
+            }
+            let label_id = label.id;
+            doc.insert(shell_id, 0, label).unwrap();
+
+            let state = draw(&doc, Options::default());
+            let rect = state
+                .rect_of(label_id)
+                .unwrap_or_else(|| panic!("{kind:?}: the label is drawn"));
+            assert!(
+                rect.height() < 30.0 && rect.width() > 60.0,
+                "{kind:?}: the label is on one line, but is {rect:?}"
+            );
+            // In the designer it is a box in the layout instead, and shows without a flag.
+            let design = draw(
+                &doc,
+                Options {
+                    design: true,
+                    ..Options::default()
+                },
+            );
+            assert!(design.rect_of(label_id).is_some());
+        }
+    }
+
+    #[test]
+    fn a_panel_takes_its_edge_first_and_the_rest_is_what_is_left() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        // The label is listed first, the panel after it: the panel is still drawn first.
+        let label = doc.create(Kind::Label);
+        let label_id = label.id;
+        doc.insert(root, 0, label).unwrap();
+        let mut panel = doc.create(Kind::Panel);
+        if let Widget::Panel { side, size, .. } = &mut panel.widget {
+            *side = angland_model::PanelSide::Left;
+            *size = 150.0;
+        }
+        let panel_id = panel.id;
+        doc.insert(root, 1, panel).unwrap();
+        let inside = doc.create(Kind::Button);
+        let inside_id = inside.id;
+        doc.insert(panel_id, 0, inside).unwrap();
+
+        let shown = draw(&doc, Options::default());
+        assert!(shown.rect_of(panel_id).is_some(), "the panel is drawn");
+        let label_at = shown.rect_of(label_id).expect("the label is drawn");
+        let button_at = shown
+            .rect_of(inside_id)
+            .expect("the panel's button is drawn");
+        assert!(
+            button_at.min.x < 40.0,
+            "{button_at:?}: the panel is at the left edge"
+        );
+        assert!(
+            label_at.min.x >= 140.0,
+            "{label_at:?}: the label is in what the panel left"
+        );
+
+        // In the designer it is a box in the list, in order.
+        let design = draw(
+            &doc,
+            Options {
+                design: true,
+                ..Options::default()
+            },
+        );
+        assert!(design.rect_of(label_id).unwrap().min.x < 40.0);
     }
 }

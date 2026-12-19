@@ -133,7 +133,7 @@ pub struct EmbeddedFont {
     pub data: Arc<[u8]>,
 }
 
-mod base64_bytes {
+pub(crate) mod base64_bytes {
     use std::sync::Arc;
 
     use base64::Engine as _;
@@ -141,20 +141,20 @@ mod base64_bytes {
 
     use base64::engine::general_purpose::STANDARD;
 
-    pub(super) fn serialize<S: Serializer>(
+    pub(crate) fn serialize<S: Serializer>(
         data: &Arc<[u8]>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&STANDARD.encode(data))
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Arc<[u8]>, D::Error> {
         let text = String::deserialize(deserializer)?;
-        let bytes = STANDARD
-            .decode(text.trim())
-            .map_err(|e| serde::de::Error::custom(format!("a font is not valid base64: {e}")))?;
+        let bytes = STANDARD.decode(text.trim()).map_err(|e| {
+            serde::de::Error::custom(format!("embedded data is not valid base64: {e}"))
+        })?;
         Ok(bytes.into())
     }
 }

@@ -53,6 +53,8 @@ pub enum Kind {
     Slider,
     /// A number you change by dragging or typing.
     DragValue,
+    /// A button that opens a colour picker.
+    ColorPicker,
     /// A drop-down list.
     ComboBox,
     /// A set of radio buttons, one chosen.
@@ -65,6 +67,8 @@ pub enum Kind {
     Separator,
     /// An empty gap.
     Spacer,
+    /// A picture kept in the document.
+    Image,
     /// A place where the program's own code draws.
     Custom,
     /// A container that lays its children out top to bottom.
@@ -79,17 +83,31 @@ pub enum Kind {
     Collapsing,
     /// A container that scrolls when its contents are too tall.
     ScrollArea,
+    /// A container whose children are pages, one shown at a time, chosen by tabs named for them.
+    Tabs,
+    /// A container shown as a window over the rest while its flag is true. (In the designer it
+    /// is a box in the layout, so that it can be edited.)
+    Window,
+    /// A container shown over the rest with the rest dimmed, while its flag is true.
+    Modal,
+    /// A container against an edge of the screen, with the rest of the design in what is left.
+    /// It can only go directly in the top layout.
+    Panel,
 }
 
 impl Kind {
     /// Every kind, in the order the palette shows them.
-    pub const ALL: [Kind; 20] = [
+    pub const ALL: [Kind; 26] = [
         Kind::Vertical,
         Kind::Horizontal,
         Kind::Grid,
         Kind::Group,
         Kind::Collapsing,
         Kind::ScrollArea,
+        Kind::Tabs,
+        Kind::Window,
+        Kind::Modal,
+        Kind::Panel,
         Kind::Label,
         Kind::Button,
         Kind::TextEdit,
@@ -97,12 +115,14 @@ impl Kind {
         Kind::Hyperlink,
         Kind::Slider,
         Kind::DragValue,
+        Kind::ColorPicker,
         Kind::ComboBox,
         Kind::RadioGroup,
         Kind::ProgressBar,
         Kind::Spinner,
         Kind::Separator,
         Kind::Spacer,
+        Kind::Image,
         Kind::Custom,
     ];
 
@@ -117,12 +137,14 @@ impl Kind {
             Kind::Hyperlink => "Hyperlink",
             Kind::Slider => "Slider",
             Kind::DragValue => "Drag value",
+            Kind::ColorPicker => "Colour picker",
             Kind::ComboBox => "Combo box",
             Kind::RadioGroup => "Radio group",
             Kind::ProgressBar => "Progress bar",
             Kind::Spinner => "Spinner",
             Kind::Separator => "Separator",
             Kind::Spacer => "Spacer",
+            Kind::Image => "Image",
             Kind::Custom => "Custom",
             Kind::Vertical => "Vertical layout",
             Kind::Horizontal => "Horizontal layout",
@@ -130,6 +152,10 @@ impl Kind {
             Kind::Group => "Group",
             Kind::Collapsing => "Collapsing header",
             Kind::ScrollArea => "Scroll area",
+            Kind::Tabs => "Tabs",
+            Kind::Window => "Window",
+            Kind::Modal => "Modal dialog",
+            Kind::Panel => "Panel",
         }
     }
 
@@ -142,14 +168,25 @@ impl Kind {
             | Kind::Grid
             | Kind::Group
             | Kind::Collapsing
-            | Kind::ScrollArea => Category::Layouts,
+            | Kind::ScrollArea
+            | Kind::Tabs
+            | Kind::Window
+            | Kind::Modal
+            | Kind::Panel => Category::Layouts,
             Kind::Label | Kind::Button | Kind::TextEdit | Kind::Checkbox | Kind::Hyperlink => {
                 Category::Basic
             }
-            Kind::Slider | Kind::DragValue | Kind::ComboBox | Kind::RadioGroup => Category::Input,
-            Kind::ProgressBar | Kind::Spinner | Kind::Separator | Kind::Spacer | Kind::Custom => {
-                Category::Display
-            }
+            Kind::Slider
+            | Kind::DragValue
+            | Kind::ColorPicker
+            | Kind::ComboBox
+            | Kind::RadioGroup => Category::Input,
+            Kind::ProgressBar
+            | Kind::Spinner
+            | Kind::Separator
+            | Kind::Spacer
+            | Kind::Image
+            | Kind::Custom => Category::Display,
         }
     }
 
@@ -248,6 +285,32 @@ impl NumberType {
     }
 }
 
+/// How a label's text is marked, over its role. egui has no bold typeface, so `strong` is the
+/// theme's stronger text colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextLook {
+    /// The stronger colour of the theme.
+    #[serde(default)]
+    pub strong: bool,
+    /// Slanted.
+    #[serde(default)]
+    pub italic: bool,
+    /// A line under it.
+    #[serde(default)]
+    pub underline: bool,
+    /// A line through it.
+    #[serde(default)]
+    pub strikethrough: bool,
+}
+
+impl TextLook {
+    /// Whether nothing is set, which a file leaves out.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == TextLook::default()
+    }
+}
+
 /// Which of the theme's kinds of text a label is set in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextRole {
@@ -283,6 +346,52 @@ impl TextRole {
     }
 }
 
+/// Which edge of the screen a panel sits against.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PanelSide {
+    /// Along the top.
+    #[default]
+    Top,
+    /// Along the bottom.
+    Bottom,
+    /// Down the left.
+    Left,
+    /// Down the right.
+    Right,
+}
+
+impl PanelSide {
+    /// Every side, in the order the inspector lists them.
+    pub const ALL: [PanelSide; 4] = [
+        PanelSide::Top,
+        PanelSide::Bottom,
+        PanelSide::Left,
+        PanelSide::Right,
+    ];
+
+    /// The name shown to the user.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            PanelSide::Top => "Top",
+            PanelSide::Bottom => "Bottom",
+            PanelSide::Left => "Left",
+            PanelSide::Right => "Right",
+        }
+    }
+
+    /// What egui calls it in code.
+    #[must_use]
+    pub fn constructor(self) -> &'static str {
+        match self {
+            PanelSide::Top => "top",
+            PanelSide::Bottom => "bottom",
+            PanelSide::Left => "left",
+            PanelSide::Right => "right",
+        }
+    }
+}
+
 /// A widget and its properties.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Widget {
@@ -293,6 +402,9 @@ pub enum Widget {
         /// Which of the theme's kinds of text it is set in.
         #[serde(default)]
         role: TextRole,
+        /// How the text is marked.
+        #[serde(default, skip_serializing_if = "TextLook::is_default")]
+        look: TextLook,
     },
     /// A push button.
     Button {
@@ -309,6 +421,13 @@ pub enum Widget {
         hint: String,
         /// Whether the box has several lines.
         multiline: bool,
+    },
+    /// A colour chosen with a picker.
+    ColorPicker {
+        /// The name of the value kept (an `[u8; 3]`). Empty: the widget keeps its own.
+        binding: String,
+        /// The colour it starts as.
+        value: crate::theme::Rgb,
     },
     /// A check box.
     Checkbox {
@@ -411,6 +530,12 @@ pub enum Widget {
         /// How big the gap is, in points.
         size: f32,
     },
+    /// A picture kept in the document. Its width and height are the layout's: left natural it is
+    /// shown as big as it is, and never bigger than the room.
+    Image {
+        /// The name of the picture in the document's images.
+        image: String,
+    },
     /// A place where the program's own code draws, such as a plot.
     Custom {
         /// The path of the function that draws it, such as `crate::widgets::chart`. Generated
@@ -452,6 +577,44 @@ pub enum Widget {
     },
     /// Children in an area that scrolls when they don't fit its height.
     ScrollArea,
+    /// Children in a window over the rest, shown while its flag is true.
+    Window {
+        /// The title.
+        title: String,
+        /// The name of the flag that says whether it is shown. Empty: the widget keeps its own.
+        binding: String,
+        /// Whether it is shown to begin with.
+        open: bool,
+    },
+    /// Children in a panel against an edge: the rest of the design fills what is left. A panel
+    /// is drawn before everything else in the top layout, whatever its place in the list.
+    Panel {
+        /// The edge.
+        side: PanelSide,
+        /// How wide (down the side) or tall (along the top or bottom) it is: exactly, or at least
+        /// that when it can be dragged bigger.
+        size: f32,
+        /// Whether the user can drag its edge to make it bigger.
+        resizable: bool,
+    },
+    /// Children in a dialog over the rest, which is dimmed, shown while its flag is true.
+    Modal {
+        /// The name of the flag that says whether it is shown. Empty: the widget keeps its own.
+        binding: String,
+        /// Whether it is shown to begin with.
+        open: bool,
+        /// How wide the dialog is. (egui sizes a dialog from its contents with no room to wrap
+        /// text in, so it is given a width.)
+        width: f32,
+    },
+    /// Children as pages, each titled by the name of the child, one shown at a time.
+    Tabs {
+        /// The name of the value kept: the number of the page shown. Empty: the widget keeps its
+        /// own.
+        binding: String,
+        /// The page shown to begin with, counting from 0.
+        selected: usize,
+    },
 }
 
 /// One editable property of a widget, as the inspector shows it.
@@ -507,6 +670,20 @@ pub enum Prop<'a> {
         max: f32,
         /// How much dragging changes it.
         speed: f32,
+    },
+    /// A colour.
+    Color {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut crate::theme::Rgb,
+    },
+    /// Which edge a panel is on.
+    Side {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut PanelSide,
     },
     /// Which kind of text.
     Role {
@@ -576,6 +753,7 @@ impl Widget {
             Kind::Label => Widget::Label {
                 text: "Label".into(),
                 role: TextRole::Body,
+                look: TextLook::default(),
             },
             Kind::Button => Widget::Button {
                 text: "Button".into(),
@@ -589,6 +767,10 @@ impl Widget {
             Kind::Checkbox => Widget::Checkbox {
                 text: "Check box".into(),
                 binding: String::new(),
+            },
+            Kind::ColorPicker => Widget::ColorPicker {
+                binding: String::new(),
+                value: crate::theme::Rgb::new(255, 128, 0),
             },
             Kind::Hyperlink => Widget::Hyperlink {
                 text: "Link".into(),
@@ -633,6 +815,9 @@ impl Widget {
             Kind::Spinner => Widget::Spinner,
             Kind::Separator => Widget::Separator { vertical: false },
             Kind::Spacer => Widget::Spacer { size: 16.0 },
+            Kind::Image => Widget::Image {
+                image: String::new(),
+            },
             Kind::Custom => Widget::Custom {
                 function: String::new(),
             },
@@ -648,6 +833,25 @@ impl Widget {
                 open: true,
             },
             Kind::ScrollArea => Widget::ScrollArea,
+            Kind::Window => Widget::Window {
+                title: "Window".into(),
+                binding: String::new(),
+                open: false,
+            },
+            Kind::Panel => Widget::Panel {
+                side: PanelSide::Top,
+                size: 120.0,
+                resizable: true,
+            },
+            Kind::Modal => Widget::Modal {
+                binding: String::new(),
+                open: false,
+                width: 320.0,
+            },
+            Kind::Tabs => Widget::Tabs {
+                binding: String::new(),
+                selected: 0,
+            },
         }
     }
 
@@ -660,6 +864,7 @@ impl Widget {
             Widget::TextEdit { .. } => Kind::TextEdit,
             Widget::Checkbox { .. } => Kind::Checkbox,
             Widget::Hyperlink { .. } => Kind::Hyperlink,
+            Widget::ColorPicker { .. } => Kind::ColorPicker,
             Widget::Slider { .. } => Kind::Slider,
             Widget::DragValue { .. } => Kind::DragValue,
             Widget::ComboBox { .. } => Kind::ComboBox,
@@ -668,12 +873,17 @@ impl Widget {
             Widget::Spinner => Kind::Spinner,
             Widget::Separator { .. } => Kind::Separator,
             Widget::Spacer { .. } => Kind::Spacer,
+            Widget::Image { .. } => Kind::Image,
             Widget::Custom { .. } => Kind::Custom,
             Widget::Vertical { .. } => Kind::Vertical,
             Widget::Horizontal { .. } => Kind::Horizontal,
             Widget::Grid { .. } => Kind::Grid,
             Widget::Group { .. } => Kind::Group,
             Widget::Collapsing { .. } => Kind::Collapsing,
+            Widget::Tabs { .. } => Kind::Tabs,
+            Widget::Window { .. } => Kind::Window,
+            Widget::Modal { .. } => Kind::Modal,
+            Widget::Panel { .. } => Kind::Panel,
             Widget::ScrollArea => Kind::ScrollArea,
         }
     }
@@ -693,9 +903,22 @@ impl Widget {
             Widget::Vertical { .. }
             | Widget::Group { .. }
             | Widget::Collapsing { .. }
+            | Widget::Tabs { .. }
+            | Widget::Window { .. }
+            | Widget::Modal { .. }
+            | Widget::Panel { .. }
             | Widget::ScrollArea => Some(Flow::Column),
             _ => None,
         }
+    }
+
+    /// Whether this is drawn over the rest, outside the layout it was put in, when it is shown.
+    #[must_use]
+    pub fn is_floating(&self) -> bool {
+        matches!(
+            self,
+            Widget::Window { .. } | Widget::Modal { .. } | Widget::Panel { .. }
+        )
     }
 
     /// The name of the value this widget keeps, if it keeps one. Empty means it keeps its own.
@@ -704,6 +927,10 @@ impl Widget {
         match self {
             Widget::TextEdit { binding, .. }
             | Widget::Checkbox { binding, .. }
+            | Widget::ColorPicker { binding, .. }
+            | Widget::Tabs { binding, .. }
+            | Widget::Window { binding, .. }
+            | Widget::Modal { binding, .. }
             | Widget::Slider { binding, .. }
             | Widget::DragValue { binding, .. }
             | Widget::ComboBox { binding, .. }
@@ -716,12 +943,20 @@ impl Widget {
     /// The properties the inspector offers, in display order.
     pub fn props_mut(&mut self) -> Vec<Prop<'_>> {
         match self {
-            Widget::Label { text: t, role } => vec![
+            Widget::Label {
+                text: t,
+                role,
+                look,
+            } => vec![
                 text("Text", t),
                 Prop::Role {
                     label: "Style",
                     value: role,
                 },
+                flag("Strong", &mut look.strong),
+                flag("Italic", &mut look.italic),
+                flag("Underline", &mut look.underline),
+                flag("Strikethrough", &mut look.strikethrough),
             ],
             Widget::Button { text: t, action } => vec![text("Text", t), text("Action", action)],
             Widget::TextEdit {
@@ -737,6 +972,15 @@ impl Widget {
                 vec![text("Text", t), text("Binding", binding)]
             }
             Widget::Hyperlink { text: t, url } => vec![text("Text", t), text("Address", url)],
+            Widget::ColorPicker { binding, value } => {
+                vec![
+                    text("Binding", binding),
+                    Prop::Color {
+                        label: "Colour",
+                        value,
+                    },
+                ]
+            }
             Widget::Slider {
                 binding,
                 min,
@@ -841,6 +1085,7 @@ impl Widget {
             Widget::Spinner | Widget::ScrollArea => Vec::new(),
             Widget::Separator { vertical } => vec![flag("Vertical", vertical)],
             Widget::Spacer { size } => vec![number("Size", size, 0.0, 512.0, 0.5)],
+            Widget::Image { image } => vec![text("Image", image)],
             Widget::Custom { function } => vec![text("Function", function)],
             Widget::Vertical { spacing: s }
             | Widget::Horizontal { spacing: s }
@@ -858,6 +1103,57 @@ impl Widget {
                 spacing(s),
             ],
             Widget::Collapsing { title, open } => vec![text("Title", title), flag("Open", open)],
+            Widget::Window {
+                title,
+                binding,
+                open,
+            } => vec![
+                text("Title", title),
+                text("Binding", binding),
+                flag("Open to begin with", open),
+            ],
+            Widget::Panel {
+                side,
+                size,
+                resizable,
+            } => vec![
+                Prop::Side {
+                    label: "Side",
+                    value: side,
+                },
+                Prop::Number {
+                    label: "Size",
+                    value: size,
+                    min: 20.0,
+                    max: 2000.0,
+                    speed: 1.0,
+                },
+                flag("Can be dragged bigger", resizable),
+            ],
+            Widget::Modal {
+                binding,
+                open,
+                width,
+            } => vec![
+                text("Binding", binding),
+                flag("Open to begin with", open),
+                Prop::Number {
+                    label: "Width",
+                    value: width,
+                    min: 80.0,
+                    max: 2000.0,
+                    speed: 1.0,
+                },
+            ],
+            Widget::Tabs { binding, selected } => vec![
+                text("Binding", binding),
+                Prop::Count {
+                    label: "First page",
+                    value: selected,
+                    min: 0,
+                    max: 99,
+                },
+            ],
         }
     }
 }
@@ -879,7 +1175,7 @@ mod tests {
             assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
         }
         // ALL is how the palette lists them: nothing may be missing.
-        assert_eq!(Kind::ALL.len(), 20);
+        assert_eq!(Kind::ALL.len(), 26);
     }
 
     #[test]

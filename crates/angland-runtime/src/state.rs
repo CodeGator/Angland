@@ -14,6 +14,8 @@ pub struct Values {
     pub flags: HashMap<String, bool>,
     /// Sliders, drag values and progress bars.
     pub numbers: HashMap<String, f64>,
+    /// Colour pickers, as red, green and blue.
+    pub colors: HashMap<String, [u8; 3]>,
     /// Combo boxes and radio groups: the number of the chosen item.
     pub choices: HashMap<String, usize>,
 }

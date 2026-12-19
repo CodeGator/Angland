@@ -78,6 +78,8 @@ pub struct App {
     pub(crate) selected: Option<NodeId>,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
+    /// The splash screen shown when the program starts.
+    splash: crate::splash::Splash,
     /// Where a drop would go, as found this frame. The widget list is drawn before the canvas, so
     /// the canvas sees the list's answer at once and the list sees the canvas's a frame late.
     pub(crate) hint: Option<DropHint>,
@@ -134,6 +136,7 @@ impl App {
             edit_base: None,
             selected: None,
             dock: crate::dock::default_layout(),
+            splash: crate::splash::Splash::new(),
             hint: None,
             prev_hint: None,
             palette_rects: Vec::new(),
@@ -314,6 +317,7 @@ impl App {
                     let _ = path;
                 }
                 Event::FontOpened { file_name, bytes } => self.add_font(&file_name, bytes),
+                Event::ImageOpened { file_name, bytes } => self.add_image(&file_name, bytes),
                 Event::Exported { folder, files } => {
                     self.status = format!("Exported {files} file(s) to {folder}.");
                 }
@@ -333,6 +337,37 @@ impl App {
         self.files.open_font(ctx);
     }
 
+    /// Asks the user for a picture to keep in the document.
+    pub(crate) fn import_image(&self, ctx: &egui::Context) {
+        self.files.open_image(ctx);
+    }
+
+    /// Keeps a picture in the document, and gives it to the selected image widget.
+    pub(crate) fn add_image(&mut self, file_name: &str, bytes: Vec<u8>) {
+        /// Pictures are kept inside the file, so a huge one would make every save slow.
+        const MAX_IMAGE: usize = 4 * 1024 * 1024;
+        if angland_model::image_extension(&bytes).is_none() {
+            self.status = format!("Could not use {file_name}: only PNG and JPEG pictures.");
+            return;
+        }
+        if bytes.len() > MAX_IMAGE {
+            self.status = format!("{file_name} is bigger than 4 MB, so it was not kept.");
+            return;
+        }
+        let stem = std::path::Path::new(file_name)
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let name = self.doc.add_image(&stem, bytes.into());
+        if let Some(angland_model::Widget::Image { image }) = self
+            .selected
+            .and_then(|id| self.doc.get_mut(id))
+            .map(|n| &mut n.widget)
+        {
+            image.clone_from(&name);
+        }
+        self.status = format!("Kept the picture {name} in the document.");
+    }
+
     /// Keeps a font file in the document's theme, if it is a font egui can use.
     pub(crate) fn add_font(&mut self, file_name: &str, bytes: Vec<u8>) {
         if let Err(why) = angland_runtime::check_font(&bytes) {
@@ -350,6 +385,11 @@ impl App {
     /// Puts a new widget of `kind` where a click on the palette means: inside the selected
     /// layout, or after the selected widget, or at the end of the top layout.
     pub(crate) fn add_widget(&mut self, kind: Kind) {
+        if kind == Kind::Panel {
+            // A panel is against an edge of the whole design, so it only goes in the top layout.
+            self.add_widget_at(kind, self.doc.root.id, usize::MAX);
+            return;
+        }
         let (parent, index) = match self.selected.and_then(|id| self.doc.get(id)) {
             Some(n) if n.widget.is_container() => (n.id, usize::MAX),
             Some(n) => self
@@ -382,9 +422,14 @@ impl App {
 
     /// Whether `payload` may be dropped inside `parent`: a widget can't go inside itself.
     pub(crate) fn can_drop(&self, payload: Payload, parent: NodeId) -> bool {
+        let is_panel = |kind: Kind| kind == Kind::Panel;
+        let panel_ok = |is_panel: bool| !is_panel || parent == self.doc.root.id;
         match payload {
-            Payload::New(_) => true,
-            Payload::Move(id) => !self.doc.contains(id, parent),
+            Payload::New(kind) => panel_ok(is_panel(kind)),
+            Payload::Move(id) => {
+                !self.doc.contains(id, parent)
+                    && panel_ok(self.doc.get(id).is_some_and(|n| is_panel(n.widget.kind())))
+            }
         }
     }
 
@@ -646,7 +691,11 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.show(ui);
+        // The program is not drawn until the splash screen is over.
+        let ctx = ui.ctx().clone();
+        if !self.splash.show(&ctx) {
+            self.show(ui);
+        }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

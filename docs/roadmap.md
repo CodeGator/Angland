@@ -28,11 +28,11 @@ with a type the designer knows (`bool`, `String`, a number type, an enum), would
 A "Custom" node that calls a function the programmer writes covers a plot, a canvas or anything
 else. Reusable components and designs split over several files follow from it.
 
-## 4. More egui widgets
+## 4. More egui widgets (done but tables)
 
-*Missing:* Image, tabs, tables, a colour picker, tooltips, bold and italic text. Also windows,
-modals and top and side panels: a real program is panels around a central area, and `show` only
-fills one `Ui`. (ComboBox, radio group, ProgressBar, Spinner and Separator are already there.)
+Done: tooltips, bold/italic/underline/strikethrough labels, colour picker, tabs, windows, modal
+dialogs, panels (only in the top layout, drawn first) and images (PNG/JPEG kept in the file).
+*Missing:* tables (need rows from a `Vec`, item 5), and rich text beyond labels.
 
 ## 5. Behaviour that depends on state
 

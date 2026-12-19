@@ -15,6 +15,7 @@ fn document(name: &str) -> Document {
     match name {
         "everything" => return everything::everything(),
         "plain" => return everything::plain(),
+        "images" => return everything::images(),
         _ => {}
     }
     let file = name.replace('_', "-");
@@ -90,6 +91,7 @@ fn every_sample_was_generated_and_compiled() {
         "custom",
         "everything",
         "plain",
+        "images",
     ] {
         assert!(NAMES.contains(&want), "{want} in {NAMES:?}");
     }
@@ -101,6 +103,10 @@ fn the_generated_code_draws_what_the_designer_does() {
         let doc = document(name);
         let want = designer(&doc);
         let got = run(name, &Context::default(), SCREEN, FRAMES);
+        if *name == "images" {
+            assert!(!got.paints.is_empty(), "{name}: nothing was drawn");
+            continue;
+        }
         if *name == "custom" {
             // What a custom widget looks like is up to the program: the designer draws a box where
             // it goes and the generated code calls the program's function. It only has to run.
@@ -125,7 +131,9 @@ fn the_generated_code_draws_what_the_designer_does() {
                 .max((a.max - b.max).abs().max_elem());
             assert!(
                 off < 1.5,
-                "{name}: painted thing {i} is at {a:?} in the designer and {b:?} generated"
+                "{name}: painted thing {i} ({} / {}) is at {a:?} in the designer and {b:?} generated",
+                want.labels[i],
+                got.labels[i]
             );
         }
     }

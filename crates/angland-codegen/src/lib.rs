@@ -39,6 +39,8 @@ pub struct Generated {
     pub code: String,
     /// The fonts the code reads, to be written beside it.
     pub fonts: Vec<FontFile>,
+    /// The pictures the code reads, to be written beside it.
+    pub images: Vec<FontFile>,
     /// Things that were changed to make the code valid, or left out, for the user to know.
     pub warnings: Vec<String>,
 }
@@ -64,6 +66,12 @@ pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
         ));
     } else {
         out.line("//     let mut state = ui::State::default();");
+    }
+    if !doc.images.is_empty() {
+        out.line(
+            "//     // once, for the pictures (needs egui_extras with its \"image\" feature):",
+        );
+        out.line("//     egui_extras::install_image_loaders(ctx);");
     }
     out.line("//     // every frame, before drawing (it does nothing once the theme is in place):");
     out.line("//     ui::apply_theme(ctx);");
@@ -99,6 +107,16 @@ pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
     Generated {
         code: out.text,
         fonts: theme.fonts,
+        images: doc
+            .images
+            .iter()
+            .filter_map(|i| {
+                plan.image(&i.name).map(|(path, _)| FontFile {
+                    path: path.clone(),
+                    data: i.data.to_vec(),
+                })
+            })
+            .collect(),
         warnings: plan.warnings,
     }
 }
@@ -267,6 +285,19 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
         "fn {}(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) -> Rect {{",
         plan.function(n.id)
     ));
+
+    if n.widget.is_floating() {
+        // Over the rest, not in the layout it was put in.
+        widgets::floating(out, plan, n);
+        out.line("Rect::NOTHING");
+        out.close("}");
+        out.line("");
+        let inside = Around::of(n);
+        for child in &n.children {
+            emit_node(out, plan, child, inside);
+        }
+        return;
+    }
 
     // The wrappers, outermost first. Each is a call that takes a closure; they close in reverse.
     let mut closers: Vec<&str> = Vec::new();
@@ -680,5 +711,82 @@ mod tests {
             assert!(g.code.contains("(no function)"));
             assert!(!g.code.contains("(ui, state)).response"));
         }
+    }
+
+    #[test]
+    fn a_label_can_be_marked_and_any_widget_can_have_a_tooltip() {
+        let mut doc = with(Kind::Label, |w| {
+            if let Widget::Label { look, .. } = w {
+                look.strong = true;
+                look.underline = true;
+            }
+        });
+        let plain = generate(&doc, FONTS).code;
+        assert!(plain.contains(".strong().underline()"), "{plain}");
+        assert!(!plain.contains(".italics()") && !plain.contains("tooltip(ui, "));
+        doc.root.children[0].tooltip = "Say \"hi\"".into();
+        let code = generate(&doc, FONTS).code;
+        assert!(
+            code.contains(&format!(
+                "tooltip(ui, {}, \"Say \\\"hi\\\"\", |ui| {{",
+                doc.root.children[0].id.0
+            )),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn a_panel_comes_first_and_a_window_is_drawn_over_the_rest() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let label = doc.create(Kind::Label);
+        doc.insert(root, 0, label).unwrap();
+        let panel = doc.create(Kind::Panel);
+        let panel_id = panel.id;
+        doc.insert(root, 1, panel).unwrap();
+        let window = doc.create(Kind::Window);
+        let window_id = window.id;
+        doc.insert(root, 2, window).unwrap();
+        let code = generate(&doc, FONTS).code;
+        let plan = Plan::new(&doc);
+        let call = |id| format!("{}(ui, state, actions);", plan.function(id));
+        let at = |text: &str| {
+            code.find(text)
+                .unwrap_or_else(|| panic!("{text} in {code}"))
+        };
+        assert!(at(&call(panel_id)) < at("ui.label("), "{code}");
+        assert!(code.contains("egui::Panel::top("), "{code}");
+        assert!(code.contains("egui::Window::new(\"Window\")"), "{code}");
+        // It is called where it was put, but takes no room there.
+        assert!(at(&call(window_id)) > at(&call(panel_id)));
+        assert!(code.contains("Rect::NOTHING"), "{code}");
+    }
+
+    #[test]
+    fn a_picture_is_written_beside_the_code_and_read_with_include_bytes() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        let mut doc = Document::new();
+        let name = doc.add_image("My logo", png.to_vec().into());
+        let root = doc.root.id;
+        let mut picture = doc.create(Kind::Image);
+        if let Widget::Image { image } = &mut picture.widget {
+            *image = name;
+        }
+        doc.insert(root, 0, picture).unwrap();
+        let none = doc.create(Kind::Image);
+        doc.insert(root, 1, none).unwrap();
+        let g = generate(&doc, FONTS);
+        assert_eq!(g.images.len(), 1);
+        assert_eq!(g.images[0].path, "images/0_my_logo.png");
+        assert!(
+            g.code.contains("include_bytes!(\"images/0_my_logo.png\")"),
+            "{}",
+            g.code
+        );
+        assert!(g.code.contains("install_image_loaders"));
+        assert!(
+            g.code.contains("(no image)"),
+            "a picture that is not there says so"
+        );
     }
 }

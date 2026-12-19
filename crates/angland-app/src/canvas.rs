@@ -20,7 +20,10 @@ impl App {
                         ui,
                         &self.doc,
                         &mut self.design,
-                        Options { design: true },
+                        Options {
+                            design: true,
+                            reveal: self.selected,
+                        },
                     );
                 });
         });

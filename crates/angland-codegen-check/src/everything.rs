@@ -25,6 +25,10 @@ pub fn everything() -> angland_model::Document {
         Kind::Group,
         Kind::Collapsing,
         Kind::ScrollArea,
+        Kind::Tabs,
+        Kind::Window,
+        Kind::Modal,
+        Kind::Panel,
     ];
     for (i, layout) in layouts.into_iter().enumerate() {
         let mut container = doc.create(layout);
@@ -51,6 +55,14 @@ pub fn everything() -> angland_model::Document {
             container.layout.padding.top = 4.0;
             container.layout.width = Size::Fixed(300.0);
         }
+        match &mut container.widget {
+            Widget::Window { open, binding, .. } => {
+                *open = true;
+                *binding = "show window".into();
+            }
+            Widget::Modal { open, .. } => *open = true,
+            _ => {}
+        }
         if layout == Kind::ScrollArea {
             container.layout.height = Size::Fixed(80.0);
         }
@@ -66,9 +78,18 @@ pub fn everything() -> angland_model::Document {
         for (at, kind) in Kind::ALL
             .into_iter()
             .filter(|k| !k.is_container())
+            // A window grows by whatever fills it, frame after frame, so only widgets that ask for a size of their own go in one.
+            .filter(|k| {
+                !matches!(layout, Kind::Window | Kind::Modal)
+                    || matches!(
+                        k,
+                        Kind::Label | Kind::Button | Kind::Checkbox | Kind::Hyperlink
+                    )
+            })
             .enumerate()
         {
             let mut node = doc.create(kind);
+            node.tooltip = format!("About the {}", kind.name());
             // Bindings, actions and values of every kind, some shared between widgets.
             match &mut node.widget {
                 Widget::TextEdit { binding, .. } => *binding = "user name".into(),
@@ -76,7 +97,15 @@ pub fn everything() -> angland_model::Document {
                     *binding = "amount".into();
                 }
                 Widget::Button { action, .. } => *action = format!("go {i}"),
-                Widget::Label { role, .. } => *role = TextRole::Heading,
+                Widget::Label { role, look, .. } => {
+                    *role = TextRole::Heading;
+                    *look = angland_model::TextLook {
+                        strong: true,
+                        italic: true,
+                        underline: i % 2 == 0,
+                        strikethrough: i % 2 == 1,
+                    };
+                }
                 Widget::Hyperlink { url, .. } => *url = "https://example.com".into(),
                 Widget::Custom { function } => *function = "crate::draw_custom".into(),
                 _ => {}
@@ -114,6 +143,7 @@ pub fn everything() -> angland_model::Document {
     nasty.widget = Widget::Label {
         text: "He said \"hi\"\n\\ {} {:?} \u{0} \u{1F600} \r\t // /* '".into(),
         role: TextRole::Body,
+        look: angland_model::TextLook::default(),
     };
     doc.insert(root, at, nasty).unwrap();
     let mut keyword = doc.create(Kind::TextEdit);
@@ -142,6 +172,29 @@ pub fn everything() -> angland_model::Document {
         };
         doc.insert(root, at + 4 + i, button).unwrap();
     }
+    doc
+}
+
+/// A document with a picture in it, to compile what is generated for one. (Not drawn and compared:
+/// a picture is decoded on another thread, so when it shows is not up to the code.)
+pub fn images() -> angland_model::Document {
+    // A PNG of one pixel.
+    const PIXEL: [u8; 67] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9,
+        251, 3, 253, 227, 85, 242, 156, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+    ];
+    let mut doc = angland_model::Document::new();
+    let name = doc.add_image("Logo \"1\"", PIXEL.to_vec().into());
+    let root = doc.root.id;
+    let mut picture = doc.create(angland_model::Kind::Image);
+    if let angland_model::Widget::Image { image } = &mut picture.widget {
+        *image = name;
+    }
+    picture.layout.width = angland_model::Size::Fixed(64.0);
+    doc.insert(root, 0, picture).unwrap();
+    let missing = doc.create(angland_model::Kind::Image);
+    doc.insert(root, 1, missing).unwrap();
     doc
 }
 

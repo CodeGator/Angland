@@ -300,6 +300,7 @@ mod tests {
         node.widget = Widget::Label {
             text: "Hamburgefonstiv".into(),
             role,
+            look: angland_model::TextLook::default(),
         };
         let id = node.id;
         let root = doc.root.id;

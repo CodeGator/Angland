@@ -12,5 +12,8 @@ workspace = true
 [dependencies]
 angland-model.workspace = true
 egui.workspace = true
+egui_extras.workspace = true
+# Not used directly: it is what makes egui_extras able to read PNG and JPEG.
+image.workspace = true
 # Reads the fonts a document carries, to refuse one egui could not use. The same version egui uses.
 skrifa = "0.44"
