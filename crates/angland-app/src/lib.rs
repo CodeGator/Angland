@@ -17,6 +17,7 @@ mod palette;
 mod pictures;
 mod preview;
 mod selection;
+mod session;
 mod splash;
 mod theme_ui;
 mod tree;

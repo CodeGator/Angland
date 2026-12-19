@@ -48,7 +48,9 @@ pub(crate) fn tokens(code: &str) -> Vec<(Kind, &str)> {
     let mut i = 0;
     while i < code.len() {
         let rest = &code[i..];
-        let c = rest.chars().next().expect("not at the end");
+        let Some(c) = rest.chars().next() else {
+            break;
+        };
         let end = if rest.starts_with("//") {
             let n = rest.find('\n').unwrap_or(rest.len());
             push(Kind::Comment, &rest[..n]);

@@ -40,21 +40,56 @@ const CANVAS_ID: &str = "angland_canvas";
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
+    wasm_bindgen_futures::spawn_local(async {
+        if let Err(why) = start().await {
+            show_failure(&why);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start() -> Result<(), String> {
     use wasm_bindgen::JsCast as _;
 
-    wasm_bindgen_futures::spawn_local(async {
-        let canvas = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id(CANVAS_ID))
-            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
-            .expect("the page has no canvas for Angland");
-        eframe::WebRunner::new()
-            .start(
-                canvas,
-                eframe::WebOptions::default(),
-                Box::new(|cc| Ok(Box::new(angland_app::App::new(cc)))),
-            )
-            .await
-            .expect("Angland could not start");
-    });
+    let canvas = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(CANVAS_ID))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        .ok_or("the page has no canvas for Angland")?;
+    eframe::WebRunner::new()
+        .start(
+            canvas,
+            eframe::WebOptions::default(),
+            Box::new(|cc| Ok(Box::new(angland_app::App::new(cc)))),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// Says in the page why Angland did not start: a panic would only leave a blank canvas.
+#[cfg(target_arch = "wasm32")]
+fn show_failure(why: &str) {
+    let text = format!("Angland could not start: {why}");
+    web_sys::console::error_1(&text.clone().into());
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let Some(note) = document.get_element_by_id("angland_failure").or_else(|| {
+        let note = document.create_element("div").ok()?;
+        note.set_id("angland_failure");
+        note.set_attribute(
+            "style",
+            "position:absolute;inset:0;display:grid;place-items:center;color:#e88;font:16px sans-serif;",
+        )
+        .ok()?;
+        document
+            .get_element_by_id(CANVAS_ID)?
+            .parent_element()?
+            .append_child(&note)
+            .ok()?;
+        Some(note)
+    }) else {
+        return;
+    };
+    note.set_text_content(Some(&text));
 }

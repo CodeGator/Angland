@@ -59,7 +59,9 @@ pub fn family_name(data: &[u8]) -> Option<String> {
 
 /// What a font is, for noticing that the set of embedded fonts has changed.
 fn signature(fonts: &[EmbeddedFont]) -> u64 {
-    // FNV-1a over names, sizes and a few bytes of each file: cheap enough for every frame.
+    // FNV-1a over names, sizes, where each file is kept and a few of its bytes: cheap enough for
+    // every frame. A font replaced by another is another allocation, so the address tells them
+    // apart where the bytes at the ends may not.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for b in bytes {
@@ -69,6 +71,7 @@ fn signature(fonts: &[EmbeddedFont]) -> u64 {
     for font in fonts {
         feed(font.name.as_bytes());
         feed(&font.data.len().to_le_bytes());
+        feed(&(font.data.as_ptr() as usize).to_le_bytes());
         feed(&font.data[..font.data.len().min(64)]);
         feed(&font.data[font.data.len().saturating_sub(64)..]);
     }

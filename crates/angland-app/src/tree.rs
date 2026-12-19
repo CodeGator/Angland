@@ -84,7 +84,7 @@ impl App {
                     if !self.can_drop(*payload, parent) {
                         return;
                     }
-                    self.hint = Some(DropHint {
+                    self.drag.hint = Some(DropHint {
                         parent,
                         index,
                         from: View::Tree,
@@ -98,8 +98,9 @@ impl App {
             // The drop the pointer means, wherever the pointer is: found here in the list, or
             // on the canvas a frame ago.
             let shown = self
+                .drag
                 .hint
-                .or_else(|| self.prev_hint.filter(|h| h.from == View::Canvas));
+                .or_else(|| self.drag.prev_hint.filter(|h| h.from == View::Canvas));
             if let Some(hint) = shown {
                 self.draw_hint(ui, &places, hint, Stroke::new(2.0, accent));
             }

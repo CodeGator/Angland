@@ -71,7 +71,7 @@ impl App {
             && let Some(found) = design::drop_spot(&self.doc, &self.design, pos)
             && self.can_drop(*payload, found.parent)
         {
-            self.hint = Some(DropHint {
+            self.drag.hint = Some(DropHint {
                 parent: found.parent,
                 index: found.index,
                 from: View::Canvas,
@@ -80,7 +80,7 @@ impl App {
             if response.dnd_release_payload::<Payload>().is_some() {
                 self.drop_payload(*payload, found.parent, found.index);
             }
-        } else if let Some(hint) = self.hint.filter(|h| h.from == View::Tree) {
+        } else if let Some(hint) = self.drag.hint.filter(|h| h.from == View::Tree) {
             // The pointer is over the widget list: show the same place here.
             spot = design::spot_for(&self.doc, &self.design, hint.parent, hint.index);
         }

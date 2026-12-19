@@ -8,7 +8,7 @@ use crate::app::{App, Payload};
 impl App {
     /// Lists the kinds. Click one to add it, or drag it onto the canvas or the widget list.
     pub(crate) fn palette_ui(&mut self, ui: &mut Ui) {
-        self.palette_rects.clear();
+        self.drag.palette_rects.clear();
         egui::ScrollArea::vertical()
             .id_salt("palette")
             .auto_shrink([false, false])
@@ -39,7 +39,7 @@ impl App {
 Click to add, or drag onto the canvas or the widget list",
                 kind.name()
             ));
-        self.palette_rects.push((kind, response.rect));
+        self.drag.palette_rects.push((kind, response.rect));
         if response.drag_started() {
             DragAndDrop::set_payload(ui.ctx(), Payload::New(kind));
         }

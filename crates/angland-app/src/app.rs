@@ -1,10 +1,11 @@
 //! The application: its state, menus, shortcuts and the editing history.
 
-use angland_model::{Document, History, Kind, NodeId};
+use angland_model::{Document, Kind, NodeId};
 use angland_runtime::State;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::files::{Event, Files};
+use crate::session::{DragState, Edits, FileState};
 
 /// What is being dragged: a new widget from the palette, or one already in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,12 +84,8 @@ const PROBLEM_SECONDS: f64 = 10.0;
 /// The designer.
 pub struct App {
     pub(crate) doc: Document,
-    /// The document as it was at the end of the last frame, to notice changes.
-    baseline: Document,
-    history: History<Document>,
-    /// The state before the edit now under way. It joins the history once the pointer is up and
-    /// no text box has focus, so dragging a slider or typing a name is one step to undo.
-    edit_base: Option<Document>,
+    /// The undo and redo history.
+    edits: Edits,
     pub(crate) selected: Option<NodeId>,
     /// The other selected widgets (see `selection.rs`).
     pub(crate) more: Vec<NodeId>,
@@ -96,13 +93,8 @@ pub struct App {
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts.
     splash: crate::splash::Splash,
-    /// Where a drop would go, as found this frame. The widget list is drawn before the canvas, so
-    /// the canvas sees the list's answer at once and the list sees the canvas's a frame late.
-    pub(crate) hint: Option<DropHint>,
-    /// What `hint` was on the frame before.
-    pub(crate) prev_hint: Option<DropHint>,
-    /// Where the palette drew each of its buttons, so tests can aim at them.
-    pub(crate) palette_rects: Vec<(Kind, egui::Rect)>,
+    /// What a drag in progress knows about where it would land.
+    pub(crate) drag: DragState,
     /// Where the canvas drew each widget.
     pub(crate) design: State,
     pub(crate) preview: State,
@@ -113,21 +105,8 @@ pub struct App {
     pub(crate) code: Option<(Document, std::sync::Arc<angland_codegen::Generated>)>,
     /// The Code view's highlighted text, and what it was laid out for.
     pub(crate) code_galley: Option<(CodeGalleyKey, std::sync::Arc<egui::Galley>)>,
-    file_name: Option<String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    path: Option<std::path::PathBuf>,
-    dirty: bool,
-    /// The document as it was when the save now under way was asked for. A save dialog can stay
-    /// open while the user keeps editing, so a finished save only makes the document clean if it
-    /// still equals this.
-    saving: Option<Document>,
-    /// What the user is being asked about, while the unsaved-changes question is up.
-    pub(crate) ask: Option<Leave>,
-    /// What to do once the save the user asked for has finished.
-    after_save: Option<Leave>,
-    /// The user has said the window may close, whatever is unsaved.
-    #[cfg(not(target_arch = "wasm32"))]
-    may_close: bool,
+    /// Where the document is kept, and whether that is up to date.
+    pub(crate) source: FileState,
     pub(crate) status: String,
     /// The last thing that went wrong, kept in view until it is dismissed or has been there a
     /// while, since `status` is replaced by the next thing the user does.
@@ -164,32 +143,20 @@ impl App {
     pub(crate) fn blank() -> Self {
         let doc = Document::new();
         Self {
-            baseline: doc.clone(),
+            edits: Edits::new(&doc),
             doc,
-            history: History::new(),
-            edit_base: None,
             selected: None,
             more: Vec::new(),
             dock: crate::dock::default_layout(),
             splash: crate::splash::Splash::new(),
-            hint: None,
-            prev_hint: None,
-            palette_rects: Vec::new(),
+            drag: DragState::default(),
             design: State::default(),
             preview: State::default(),
             preview_settings: crate::preview::Settings::default(),
             files: Files::new(),
             code: None,
             code_galley: None,
-            file_name: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            path: None,
-            dirty: false,
-            saving: None,
-            ask: None,
-            after_save: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            may_close: false,
+            source: FileState::default(),
             status: "Drag a widget from the palette onto the canvas, or click one to add it."
                 .into(),
             problem: None,
@@ -215,35 +182,35 @@ impl App {
     }
 
     fn load(&mut self, doc: Document) {
-        self.baseline = doc.clone();
+        self.edits.baseline = doc.clone();
         self.doc = doc;
-        self.history.clear();
-        self.edit_base = None;
+        self.edits.history.clear();
+        self.edits.edit_base = None;
         self.select_only(None);
         self.design = State::default();
         self.preview = State::default();
-        self.dirty = false;
-        self.saving = None;
+        self.source.dirty = false;
+        self.source.saving = None;
     }
 
     /// Does `leave`, or asks first if there are unsaved changes.
     pub(crate) fn request(&mut self, ctx: &egui::Context, leave: Leave) {
-        if self.dirty {
-            self.ask = Some(leave);
+        if self.source.dirty {
+            self.source.ask = Some(leave);
         } else {
             self.leave(ctx, leave);
         }
     }
 
     fn leave(&mut self, ctx: &egui::Context, leave: Leave) {
-        self.ask = None;
-        self.after_save = None;
+        self.source.ask = None;
+        self.source.after_save = None;
         match leave {
             Leave::New => self.new_document(),
             Leave::Open => self.files.open(ctx),
             #[cfg(not(target_arch = "wasm32"))]
             Leave::Quit => {
-                self.may_close = true;
+                self.source.may_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -253,14 +220,17 @@ impl App {
     fn leave_prompt(&mut self, ctx: &egui::Context) {
         // The window's close button: hold it back, once, while the user is asked.
         #[cfg(not(target_arch = "wasm32"))]
-        if ctx.input(|i| i.viewport().close_requested()) && self.dirty && !self.may_close {
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.source.dirty
+            && !self.source.may_close
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.ask = Some(Leave::Quit);
+            self.source.ask = Some(Leave::Quit);
         }
-        let Some(leave) = self.ask else {
+        let Some(leave) = self.source.ask else {
             return;
         };
-        let name = self.file_name.as_deref().unwrap_or("Untitled").to_owned();
+        let name = self.source.name.as_deref().unwrap_or("Untitled").to_owned();
         let mut choice = None;
         let modal = egui::Modal::new(egui::Id::new("unsaved-changes")).show(ctx, |ui| {
             ui.set_max_width(340.0);
@@ -288,22 +258,22 @@ impl App {
         }
         match choice {
             Some(Choice::Save) => {
-                self.ask = None;
-                self.after_save = Some(leave);
+                self.source.ask = None;
+                self.source.after_save = Some(leave);
                 self.save(ctx);
             }
             Some(Choice::Discard) => self.leave(ctx, leave),
-            Some(Choice::Cancel) => self.ask = None,
+            Some(Choice::Cancel) => self.source.ask = None,
             None => {}
         }
     }
 
     fn new_document(&mut self) {
         self.load(Document::new());
-        self.file_name = None;
+        self.source.name = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.path = None;
+            self.source.path = None;
         }
         self.status = "New document.".into();
     }
@@ -316,10 +286,10 @@ impl App {
                 return;
             }
         };
-        self.saving = Some(self.doc.clone());
+        self.source.saving = Some(self.doc.clone());
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = &self.path {
-            self.files.save_to(path, &text);
+        if let Some(path) = &self.source.path {
+            self.files.save_to(ctx, path, text);
             return;
         }
         self.save_as_text(ctx, text);
@@ -328,7 +298,7 @@ impl App {
     fn save_as(&mut self, ctx: &egui::Context) {
         match self.doc.to_ron() {
             Ok(text) => {
-                self.saving = Some(self.doc.clone());
+                self.source.saving = Some(self.doc.clone());
                 self.save_as_text(ctx, text);
             }
             Err(e) => self.problem(e.to_string()),
@@ -336,7 +306,7 @@ impl App {
     }
 
     fn save_as_text(&self, ctx: &egui::Context, text: String) {
-        let name = self.file_name.as_deref().unwrap_or("ui.frx");
+        let name = self.source.name.as_deref().unwrap_or("ui.frx");
         self.files.save_as(ctx, text, name);
     }
 
@@ -348,10 +318,10 @@ impl App {
                     Ok(doc) => {
                         self.load(doc);
                         self.status = format!("Opened {name}.");
-                        self.file_name = Some(name);
+                        self.source.name = Some(name);
                         #[cfg(not(target_arch = "wasm32"))]
                         {
-                            self.path = path;
+                            self.source.path = path;
                         }
                         #[cfg(target_arch = "wasm32")]
                         let _ = path;
@@ -360,21 +330,25 @@ impl App {
                 },
                 Event::Saved { name, path } => {
                     // Edits made while the dialog was open are not in the file.
-                    let unchanged = self.saving.take().is_none_or(|saved| saved == self.doc);
+                    let unchanged = self
+                        .source
+                        .saving
+                        .take()
+                        .is_none_or(|saved| saved == self.doc);
                     self.status = format!("Saved {name}.");
                     if unchanged {
-                        self.dirty = false;
-                        if let Some(next) = self.after_save.take() {
+                        self.source.dirty = false;
+                        if let Some(next) = self.source.after_save.take() {
                             self.leave(ctx, next);
                         }
                     } else {
-                        self.after_save = None;
+                        self.source.after_save = None;
                         self.status = format!("Saved {name}, but the document changed since.");
                     }
-                    self.file_name = Some(name);
+                    self.source.name = Some(name);
                     #[cfg(not(target_arch = "wasm32"))]
                     {
-                        self.path = path;
+                        self.source.path = path;
                     }
                     #[cfg(target_arch = "wasm32")]
                     let _ = path;
@@ -385,12 +359,12 @@ impl App {
                     self.status = format!("Exported {files} file(s) to {folder}.");
                 }
                 Event::SaveCancelled => {
-                    self.saving = None;
-                    self.after_save = None;
+                    self.source.saving = None;
+                    self.source.after_save = None;
                 }
                 Event::Failed(message) => {
-                    self.saving = None;
-                    self.after_save = None;
+                    self.source.saving = None;
+                    self.source.after_save = None;
                     self.problem(message);
                 }
             }
@@ -677,37 +651,37 @@ impl App {
 
     fn undo(&mut self) {
         self.flush_edit();
-        if let Some(previous) = self.history.undo(self.doc.clone()) {
-            self.baseline = previous.clone();
+        if let Some(previous) = self.edits.history.undo(self.doc.clone()) {
+            self.edits.baseline = previous.clone();
             self.doc = previous;
-            self.dirty = true;
+            self.source.dirty = true;
         }
     }
 
     fn redo(&mut self) {
         self.flush_edit();
-        if let Some(next) = self.history.redo(self.doc.clone()) {
-            self.baseline = next.clone();
+        if let Some(next) = self.edits.history.redo(self.doc.clone()) {
+            self.edits.baseline = next.clone();
             self.doc = next;
-            self.dirty = true;
+            self.source.dirty = true;
         }
     }
 
     /// Ends the edit under way, so that it is a step of its own.
     fn flush_edit(&mut self) {
-        if let Some(before) = self.edit_base.take() {
-            self.history.record(before);
+        if let Some(before) = self.edits.edit_base.take() {
+            self.edits.history.record(before);
         }
     }
 
     /// Notices what the frame changed in the document, and files it in the history.
     fn track_changes(&mut self, ctx: &egui::Context) {
-        if self.doc != self.baseline {
-            if self.edit_base.is_none() {
-                self.edit_base = Some(self.baseline.clone());
+        if self.doc != self.edits.baseline {
+            if self.edits.edit_base.is_none() {
+                self.edits.edit_base = Some(self.edits.baseline.clone());
             }
-            self.baseline = self.doc.clone();
-            self.dirty = true;
+            self.edits.baseline = self.doc.clone();
+            self.source.dirty = true;
         }
         let busy = ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input();
         if !busy {
@@ -819,7 +793,7 @@ impl App {
             ui.menu_button("Edit", |ui| {
                 if ui
                     .add_enabled(
-                        self.history.can_undo() || self.edit_base.is_some(),
+                        self.edits.history.can_undo() || self.edits.edit_base.is_some(),
                         egui::Button::new("Undo"),
                     )
                     .clicked()
@@ -828,7 +802,7 @@ impl App {
                     ui.close();
                 }
                 if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .add_enabled(self.edits.history.can_redo(), egui::Button::new("Redo"))
                     .clicked()
                 {
                     self.redo();
@@ -895,8 +869,8 @@ impl App {
     }
 
     fn window_title(&self) -> String {
-        let name = self.file_name.as_deref().unwrap_or("Untitled");
-        let mark = if self.dirty { "*" } else { "" };
+        let name = self.source.name.as_deref().unwrap_or("Untitled");
+        let mark = if self.source.dirty { "*" } else { "" };
         format!("{name}{mark} - Angland")
     }
 }
@@ -919,7 +893,7 @@ impl App {
     /// One frame of the whole interface.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.prev_hint = self.hint.take();
+        self.drag.prev_hint = self.drag.hint.take();
         self.handle_files(&ctx);
         self.shortcuts(&ctx);
         self.leave_prompt(&ctx);
@@ -959,7 +933,7 @@ impl App {
         self.dock_ui(ui);
 
         self.drag_label(&ctx);
-        if self.hint != self.prev_hint {
+        if self.drag.hint != self.drag.prev_hint {
             // The other view draws it on the next frame; make sure there is one.
             ctx.request_repaint();
         }
@@ -1025,6 +999,18 @@ mod tests {
             output.textures_delta.clear();
         }
 
+        /// Runs frames until `done` holds, for answers that come from a thread of their own.
+        fn frames_until(&mut self, app: &mut App, done: impl Fn(&App) -> bool) {
+            for _ in 0..500 {
+                self.frame(app, vec![]);
+                if done(app) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("the answer never came");
+        }
+
         fn move_to(&mut self, app: &mut App, pos: Pos2) {
             self.frame(app, vec![Event::PointerMoved(pos)]);
         }
@@ -1053,15 +1039,15 @@ mod tests {
         let mut app = App::blank();
         let mut h = Harness::new();
         app.open_file(&file);
-        h.frame(&mut app, vec![]);
+        h.frames_until(&mut app, |a| a.source.name.is_some());
         assert_eq!(app.doc, source.doc);
-        assert_eq!(app.file_name.as_deref(), Some("design.frx"));
-        assert_eq!(app.path.as_deref(), Some(file.as_path()));
-        assert!(!app.dirty);
+        assert_eq!(app.source.name.as_deref(), Some("design.frx"));
+        assert_eq!(app.source.path.as_deref(), Some(file.as_path()));
+        assert!(!app.source.dirty);
 
         // A file that isn't there is said, and what is open stays.
         app.open_file(&dir.join("missing.frx"));
-        h.frame(&mut app, vec![]);
+        h.frames_until(&mut app, |a| a.status.contains("could not open"));
         assert!(app.status.contains("could not open"), "{}", app.status);
         assert_eq!(app.doc, source.doc);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1100,7 +1086,7 @@ mod tests {
             labels.push(label.id);
             app.doc.insert(root, 1 + i, label).unwrap();
         }
-        app.baseline = app.doc.clone();
+        app.edits.baseline = app.doc.clone();
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
@@ -1215,7 +1201,7 @@ mod tests {
             let b = app.doc.create(Kind::Button);
             app.doc.insert(row_id, usize::MAX, b).unwrap();
         }
-        app.baseline = app.doc.clone();
+        app.edits.baseline = app.doc.clone();
         (app, row_id)
     }
 
@@ -1256,7 +1242,8 @@ mod tests {
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
-        app.palette_rects
+        app.drag
+            .palette_rects
             .iter()
             .find(|(k, _)| *k == kind)
             .map(|(_, r)| r.center())
@@ -1390,7 +1377,7 @@ mod tests {
         let label = app.doc.create(Kind::Label);
         let label_id = label.id;
         app.doc.insert(root, 0, label).unwrap();
-        app.baseline = app.doc.clone();
+        app.edits.baseline = app.doc.clone();
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
@@ -1468,7 +1455,7 @@ mod tests {
         );
         // One more frame, as the list sees the canvas's answer a frame late.
         h.frame(&mut app, vec![]);
-        let hint = app.prev_hint.expect("the canvas found a target");
+        let hint = app.drag.prev_hint.expect("the canvas found a target");
         assert_eq!((hint.parent, hint.index, hint.from), (row, 2, View::Canvas));
     }
 
@@ -1482,7 +1469,7 @@ mod tests {
             h.frame(&mut app, vec![]);
             h.frame(&mut app, vec![]);
             hold_over(&mut h, &mut app, Pos2::new(60.0, y as f32));
-            if let Some(hint) = app.hint
+            if let Some(hint) = app.drag.hint
                 && hint.from == View::Tree
                 && hint.parent == row
             {
@@ -1500,7 +1487,7 @@ mod tests {
         h.frame(&mut app, vec![]);
         h.move_to(&mut app, Pos2::new(600.0, 300.0));
         h.frame(&mut app, vec![]);
-        assert!(app.hint.is_none() && app.prev_hint.is_none());
+        assert!(app.drag.hint.is_none() && app.drag.prev_hint.is_none());
     }
 
     #[test]
@@ -1561,7 +1548,7 @@ mod tests {
         let inner = app.doc.create(Kind::Label);
         let inner_id = inner.id;
         app.doc.insert(section_id, 0, inner).unwrap();
-        app.baseline = app.doc.clone();
+        app.edits.baseline = app.doc.clone();
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
@@ -1585,7 +1572,7 @@ mod tests {
         );
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
-        assert!(app.dirty);
+        assert!(app.source.dirty);
         app.undo();
         assert!(app.doc.theme.fonts.is_empty(), "undo takes it out again");
     }
@@ -1614,7 +1601,10 @@ mod tests {
         h.frame(&mut app, vec![]);
         // The program around the canvas keeps its own look.
         assert_eq!(h.ctx.global_style().visuals.dark_mode, designer_before);
-        assert!(app.dirty, "a theme change is a change to the document");
+        assert!(
+            app.source.dirty,
+            "a theme change is a change to the document"
+        );
         app.undo();
         assert_eq!(app.doc.theme, angland_model::Theme::default());
     }
@@ -1639,20 +1629,20 @@ mod tests {
         let (mut app, _) = app_with_row();
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
-        app.dirty = true;
+        app.source.dirty = true;
         let kids = app.doc.root.children.len();
         app.request(&h.ctx, Leave::New);
-        assert_eq!(app.ask, Some(Leave::New));
+        assert_eq!(app.source.ask, Some(Leave::New));
         assert_eq!(app.doc.root.children.len(), kids, "nothing is lost yet");
         // The question stays up, frame after frame, until it is answered.
         h.frame(&mut app, vec![]);
         h.frame(&mut app, vec![]);
-        assert_eq!(app.ask, Some(Leave::New));
+        assert_eq!(app.source.ask, Some(Leave::New));
         // Escape is Cancel.
         h.frame(&mut app, vec![key(egui::Key::Escape)]);
-        assert_eq!(app.ask, None);
+        assert_eq!(app.source.ask, None);
         assert_eq!(app.doc.root.children.len(), kids);
-        assert!(app.dirty);
+        assert!(app.source.dirty);
     }
 
     fn key(k: egui::Key) -> Event {
@@ -1669,9 +1659,9 @@ mod tests {
     fn nothing_is_asked_when_nothing_is_unsaved() {
         let (mut app, _) = app_with_row();
         let h = Harness::new();
-        assert!(!app.dirty);
+        assert!(!app.source.dirty);
         app.request(&h.ctx, Leave::New);
-        assert_eq!(app.ask, None);
+        assert_eq!(app.source.ask, None);
         assert!(
             app.doc.root.children.is_empty(),
             "went straight to a new document"
@@ -1682,12 +1672,12 @@ mod tests {
     fn dont_save_goes_on_and_forgets_the_changes() {
         let (mut app, _) = app_with_row();
         let h = Harness::new();
-        app.dirty = true;
+        app.source.dirty = true;
         app.request(&h.ctx, Leave::New);
         app.leave(&h.ctx, Leave::New);
-        assert_eq!(app.ask, None);
+        assert_eq!(app.source.ask, None);
         assert!(app.doc.root.children.is_empty());
-        assert!(!app.dirty);
+        assert!(!app.source.dirty);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1696,18 +1686,18 @@ mod tests {
         let (mut app, _) = app_with_row();
         let mut h = Harness::new();
         let path = std::env::temp_dir().join(format!("angland-test-{}.frx", std::process::id()));
-        app.path = Some(path.clone());
-        app.file_name = Some("t.frx".into());
-        app.dirty = true;
+        app.source.path = Some(path.clone());
+        app.source.name = Some("t.frx".into());
+        app.source.dirty = true;
         app.request(&h.ctx, Leave::New);
         // What the Save button does, without a click to aim.
-        app.ask = None;
-        app.after_save = Some(Leave::New);
+        app.source.ask = None;
+        app.source.after_save = Some(Leave::New);
         app.save(&h.ctx);
-        h.frame(&mut app, vec![]);
+        h.frames_until(&mut app, |a| a.doc.root.children.is_empty());
         assert!(path.exists(), "the file was written");
         let _ = std::fs::remove_file(&path);
-        assert!(!app.dirty);
+        assert!(!app.source.dirty);
         assert!(
             app.doc.root.children.is_empty(),
             "then it went on to the new document"
@@ -1715,15 +1705,15 @@ mod tests {
 
         // A save dialog that is closed without saving leaves things as they were.
         let (mut app, _) = app_with_row();
-        app.dirty = true;
-        app.after_save = Some(Leave::New);
+        app.source.dirty = true;
+        app.source.after_save = Some(Leave::New);
         app.files
             .tx_for_tests()
             .send(crate::files::Event::SaveCancelled)
             .unwrap();
         h.frame(&mut app, vec![]);
-        assert_eq!(app.after_save, None);
-        assert!(app.dirty && !app.doc.root.children.is_empty());
+        assert_eq!(app.source.after_save, None);
+        assert!(app.source.dirty && !app.doc.root.children.is_empty());
     }
 
     #[test]
@@ -1750,10 +1740,10 @@ mod tests {
     fn a_save_that_finishes_after_more_edits_leaves_the_document_unsaved() {
         let (mut app, _) = app_with_row();
         let mut h = Harness::new();
-        app.dirty = true;
+        app.source.dirty = true;
         // A save is asked for, and the dialog is still open when another edit is made.
-        app.saving = Some(app.doc.clone());
-        app.after_save = Some(Leave::New);
+        app.source.saving = Some(app.doc.clone());
+        app.source.after_save = Some(Leave::New);
         app.add_widget(Kind::Button);
         h.frame(&mut app, vec![]);
         app.files
@@ -1764,8 +1754,11 @@ mod tests {
             })
             .unwrap();
         h.frame(&mut app, vec![]);
-        assert!(app.dirty, "the new widget is not in the file");
-        assert_eq!(app.after_save, None, "so it does not go on to lose it");
+        assert!(app.source.dirty, "the new widget is not in the file");
+        assert_eq!(
+            app.source.after_save, None,
+            "so it does not go on to lose it"
+        );
         assert!(!app.doc.root.children.is_empty());
     }
 
@@ -1775,7 +1768,7 @@ mod tests {
         let (mut app, _) = app_with_row();
         let mut h = Harness::new();
         h.frame(&mut app, vec![]);
-        app.dirty = true;
+        app.source.dirty = true;
         let close = |h: &mut Harness, app: &mut App| {
             h.time += 0.05;
             let mut input = RawInput {
@@ -1796,13 +1789,13 @@ mod tests {
                 .is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose))
         };
         assert!(close(&mut h, &mut app), "the close was cancelled");
-        assert_eq!(app.ask, Some(Leave::Quit));
+        assert_eq!(app.source.ask, Some(Leave::Quit));
 
         // Once the changes are gone there is nothing to ask, and the window may close.
-        app.ask = None;
-        app.dirty = false;
+        app.source.ask = None;
+        app.source.dirty = false;
         assert!(!close(&mut h, &mut app));
-        assert_eq!(app.ask, None);
+        assert_eq!(app.source.ask, None);
     }
 
     #[test]

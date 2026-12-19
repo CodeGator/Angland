@@ -53,19 +53,25 @@ impl Files {
 
     /// Reads the file at `path` and reports it as if it had been picked in the open dialog (for a
     /// file given on the command line, or double-clicked). Native only: a browser has no paths.
+    ///
+    /// Read on a thread of its own, as a slow disk or share must not hold up the first frame; the
+    /// start-up screen keeps frames coming until the answer is there.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn open_path(&self, path: &std::path::Path) {
-        let event = match std::fs::read_to_string(path) {
-            Ok(text) => Event::Opened {
-                name: path
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                path: Some(path.to_owned()),
-                text,
-            },
-            Err(e) => Event::Failed(format!("could not open {}: {e}", path.display())),
-        };
-        let _ = self.tx.send(event);
+        let (tx, path) = (self.tx.clone(), path.to_owned());
+        std::thread::spawn(move || {
+            let event = match std::fs::read_to_string(&path) {
+                Ok(text) => Event::Opened {
+                    name: path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                    path: Some(path),
+                    text,
+                },
+                Err(e) => Event::Failed(format!("could not open {}: {e}", path.display())),
+            };
+            let _ = tx.send(event);
+        });
     }
 
     /// The answers that have come in since the last call.
@@ -214,19 +220,24 @@ impl Files {
         });
     }
 
-    /// Writes to a path already known, without asking. Native only: a browser has no paths.
+    /// Writes to a path already known, without asking, on a thread of its own. Native only: a
+    /// browser has no paths.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn save_to(&self, path: &std::path::Path, text: &str) {
-        let event = match std::fs::write(path, text) {
-            Ok(()) => Event::Saved {
-                name: path
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                path: Some(path.to_owned()),
-            },
-            Err(e) => Event::Failed(format!("could not save {}: {e}", path.display())),
-        };
-        let _ = self.tx.send(event);
+    pub(crate) fn save_to(&self, ctx: &egui::Context, path: &std::path::Path, text: String) {
+        let (tx, ctx, path) = (self.tx.clone(), ctx.clone(), path.to_owned());
+        std::thread::spawn(move || {
+            let event = match std::fs::write(&path, text) {
+                Ok(()) => Event::Saved {
+                    name: path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                    path: Some(path),
+                },
+                Err(e) => Event::Failed(format!("could not save {}: {e}", path.display())),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
     }
 }
 
