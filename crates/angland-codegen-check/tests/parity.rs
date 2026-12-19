@@ -88,6 +88,7 @@ fn every_sample_was_generated_and_compiled() {
         "sign_in",
         "bindings",
         "own_types",
+        "rows",
         "custom",
         "everything",
         "plain",
@@ -179,4 +180,51 @@ fn show_the_differences() {
             );
         }
     }
+}
+
+/// What `samples/rows.frx` generated draws for a list the program has: how much room, and how
+/// many "Finished" marks.
+fn rows_drawn(todos: Vec<angland_codegen_check::Todo>) -> (f32, usize) {
+    use angland_codegen_check::{Todos, rows};
+    let ctx = Context::default();
+    let mut state = Todos { todos };
+    let (mut used, mut finished) = (0.0, 0);
+    for _ in 0..FRAMES {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        };
+        let mut found = Vec::new();
+        let mut output = ctx.run_ui(input, |ui| {
+            rows::apply_theme(ui.ctx());
+            let _ = rows::show(ui, &mut state);
+            used = ui.min_rect().height();
+        });
+        output.textures_delta.clear();
+        for clipped in &output.shapes {
+            flatten(&clipped.shape, &mut found);
+        }
+        finished = found
+            .iter()
+            .filter(|(_, label)| label.contains("Finished"))
+            .count();
+    }
+    (used, finished)
+}
+
+#[test]
+fn generated_rows_follow_the_programs_list_and_each_row_has_its_own_values() {
+    use angland_codegen_check::Todo;
+    let todo = |done| Todo {
+        done,
+        title: String::new(),
+    };
+    let (none, _) = rows_drawn(vec![]);
+    let (one, _) = rows_drawn(vec![todo(false)]);
+    let (three, finished) = rows_drawn(vec![todo(false), todo(false), todo(false)]);
+    assert!(none < one && one < three, "{none} {one} {three}");
+    assert_eq!(finished, 0);
+    // A row that is done shows its own "Finished", and only that row does.
+    assert_eq!(rows_drawn(vec![todo(false), todo(true), todo(false)]).1, 1);
+    assert_eq!(rows_drawn(vec![todo(true), todo(true), todo(false)]).1, 2);
 }

@@ -4,7 +4,7 @@
 //! vertical parent, and its size. What is inside them is the widget itself ([`leaf`]) or a layout
 //! ([`container`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use angland_model::{
     Align, Condition, Document, Flow, Gate, Layout, Node, NodeId, PanelSide, Sides, Size, Test,
@@ -44,7 +44,7 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
         .data_mut(|d| d.insert_temp(egui::Id::new("angland-images"), pictures));
     // What each binding keeps and starts as, for the conditions that test them.
     let mut bound: HashMap<String, Bound> = HashMap::new();
-    doc.walk(|n| {
+    let mut add = |n: &Node| {
         if let (Some(binding), Some(kind)) = (n.widget.binding(), n.widget.value_kind())
             && !binding.trim().is_empty()
         {
@@ -55,6 +55,17 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
                     kind,
                     start: start_of(n),
                 });
+        }
+    };
+    doc.walk_outside_rows(|n| {
+        add(n);
+        // Each drawn row has values of its own, under names made from its place in the list.
+        if let Widget::Repeat { rows, .. } = &n.widget {
+            for i in 0..(*rows).max(1) {
+                for child in &row_copy(n, i).children {
+                    child.walk(&mut |inner| add(inner));
+                }
+            }
         }
     });
     ui.ctx()
@@ -89,6 +100,52 @@ struct Around {
     /// Where a child sits across, unless it has an Align of its own. `Auto`: as egui does it.
     cross: Align,
     id: u64,
+}
+
+/// The rows of a Repeat as the Repeat's `i`th row has them: the same widgets, each bound to the
+/// `i`th element's field (`todos[2].done`), so that rows keep values of their own, and conditions
+/// that mean a field of the row say so too.
+fn row_copy(n: &Node, i: usize) -> Node {
+    fn rewrite(n: &mut Node, list: &str, i: usize, mine: &HashSet<String>) {
+        let id = n.id.0;
+        if let Some(binding) = n.widget.binding_mut() {
+            let name = binding.trim();
+            *binding = if name.is_empty() {
+                format!("{list}[{i}]#{id}")
+            } else {
+                format!("{list}[{i}].{name}")
+            };
+        }
+        for gate in [&mut n.visible, &mut n.enabled] {
+            if let Gate::When(c) = gate
+                && mine.contains(c.binding.trim())
+            {
+                c.binding = format!("{list}[{i}].{}", c.binding.trim());
+            }
+        }
+        for child in &mut n.children {
+            rewrite(child, list, i, mine);
+        }
+    }
+    let Widget::Repeat { list, .. } = &n.widget else {
+        return n.clone();
+    };
+    let list = list.trim().to_owned();
+    let mut mine = HashSet::new();
+    for child in &n.children {
+        child.walk(&mut |inner| {
+            if let Some(b) = inner.widget.binding()
+                && !b.trim().is_empty()
+            {
+                mine.insert(b.trim().to_owned());
+            }
+        });
+    }
+    let mut copy = n.clone();
+    for child in &mut copy.children {
+        rewrite(child, &list, i, &mine);
+    }
+    copy
 }
 
 /// A widget a condition can test: where its value is kept, what kind it is and what it starts as
@@ -1058,6 +1115,35 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
             .response
             .rect
         }
+        Widget::Repeat { rows, spacing, .. } => {
+            ui.vertical(|ui| {
+                set_spacing(ui, *spacing);
+                fit_inside(ui, fit);
+                // Empty, one "drop here" is enough.
+                let rows = if n.children.is_empty() {
+                    1
+                } else {
+                    (*rows).max(1)
+                };
+                for i in 0..rows {
+                    let copy = row_copy(n, i);
+                    let before = state.rects.len();
+                    ui.push_id(i, |ui| {
+                        if i > 0 && options.design {
+                            // The first row is the one to edit; the rest only show how it repeats.
+                            ui.set_opacity(0.5);
+                        }
+                        children(ui, &copy, state, options);
+                    });
+                    if i > 0 {
+                        // Only the first row can be pointed at, so a widget is one place.
+                        state.rects.truncate(before);
+                    }
+                }
+            })
+            .response
+            .rect
+        }
         Widget::Collapsing { title, open } => {
             let mut header = egui::CollapsingHeader::new(title.as_str())
                 .id_salt(n.id.0)
@@ -1197,6 +1283,104 @@ mod tests {
 
     fn rect(state: &State, id: NodeId) -> Rect {
         state.rect_of(id).expect("drawn")
+    }
+
+    /// A Repeat of `rows` rows in the root, holding a check box bound to `done` and a label that is
+    /// shown while `done` is ticked. Returns the document and the ids of the three.
+    fn rows_of(rows: usize) -> (Document, NodeId, NodeId, NodeId) {
+        use angland_model::{Condition, Gate, Test, Widget};
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut repeat = doc.create(Kind::Repeat);
+        let repeat_id = repeat.id;
+        repeat.widget = Widget::Repeat {
+            list: "todos".into(),
+            rows,
+            spacing: None,
+        };
+        doc.insert(root, 0, repeat).unwrap();
+        let mut check = doc.create(Kind::Checkbox);
+        let check_id = check.id;
+        if let Widget::Checkbox { binding, .. } = &mut check.widget {
+            *binding = "done".into();
+        }
+        doc.insert(repeat_id, 0, check).unwrap();
+        let mut label = doc.create(Kind::Label);
+        let label_id = label.id;
+        label.visible = Gate::When(Condition {
+            binding: "done".into(),
+            test: Test::Ticked,
+            value: String::new(),
+        });
+        doc.insert(repeat_id, 1, label).unwrap();
+        (doc, repeat_id, check_id, label_id)
+    }
+
+    fn draw_with(doc: &Document, state: &mut State) {
+        let ctx = egui::Context::default();
+        for _ in 0..4 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 600.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                show(ui, doc, state, Options::default());
+            });
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn repeated_rows_draw_the_children_once_for_each_row() {
+        let height = |rows| {
+            let (doc, repeat, ..) = rows_of(rows);
+            rect(&draw(&doc, Options::default()), repeat).height()
+        };
+        let (one, three) = (height(1), height(3));
+        assert!(one > 10.0, "{one}");
+        assert!(
+            three > one * 2.5,
+            "three rows are about three times one: {three} vs {one}"
+        );
+    }
+
+    #[test]
+    fn each_row_keeps_its_own_values_and_its_own_conditions() {
+        let (doc, repeat, ..) = rows_of(3);
+        let mut state = State::default();
+        draw_with(&doc, &mut state);
+        let none_ticked = rect(&state, repeat).height();
+        // Tick the second row only: its label appears, and the others' do not.
+        let mut state = State::default();
+        state.values.flags.insert("todos[1].done".into(), true);
+        draw_with(&doc, &mut state);
+        let one_ticked = rect(&state, repeat).height();
+        assert!(
+            one_ticked > none_ticked + 10.0,
+            "{one_ticked} vs {none_ticked}"
+        );
+        let mut all = State::default();
+        for i in 0..3 {
+            all.values.flags.insert(format!("todos[{i}].done"), true);
+        }
+        draw_with(&doc, &mut all);
+        let all_ticked = rect(&all, repeat).height();
+        assert!(
+            ((all_ticked - none_ticked) - 3.0 * (one_ticked - none_ticked)).abs() < 2.0,
+            "{all_ticked} {one_ticked} {none_ticked}"
+        );
+    }
+
+    #[test]
+    fn only_the_first_row_can_be_pointed_at() {
+        let (doc, repeat, check, _) = rows_of(3);
+        let state = draw(&doc, Options::default());
+        let (first, all) = (rect(&state, check), rect(&state, repeat));
+        assert!(
+            (first.top() - all.top()).abs() < 12.0,
+            "the first row's check box"
+        );
+        assert_eq!(state.rects.iter().filter(|(id, _)| *id == check).count(), 1);
     }
 
     #[test]

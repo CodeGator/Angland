@@ -1,6 +1,6 @@
 //! Deciding the names before any code is written: the state's fields, the actions, the functions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use angland_model::{
     Condition, Document, Gate, Node, NodeId, NumberType, Test, ValueKind, Widget, is_binding_path,
@@ -89,6 +89,13 @@ pub(crate) struct Plan {
     images: HashMap<String, (String, usize)>,
     /// The line that makes a widget's own variable, for a widget with no field to keep its value in.
     prelude: HashMap<NodeId, String>,
+    /// For each widget inside repeated rows, the path of the list they repeat for.
+    rows: HashMap<NodeId, String>,
+    /// Repeated rows that can't be drawn (no root type, or no usable list); what is in them is
+    /// left out of everything.
+    dead: HashSet<NodeId>,
+    /// The actions that say which row they came from.
+    row_actions: HashSet<String>,
 }
 
 /// The range a slider or drag value runs over, never empty, whatever was typed.
@@ -188,17 +195,18 @@ fn value_of<'a>(
     })
 }
 
-fn nodes<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
+fn nodes<'a>(n: &'a Node, dead: &HashSet<NodeId>, out: &mut Vec<&'a Node>) {
     out.push(n);
+    if dead.contains(&n.id) {
+        return;
+    }
     for c in &n.children {
-        nodes(c, out);
+        nodes(c, dead, out);
     }
 }
 
 impl Plan {
     pub(crate) fn new(doc: &Document) -> Self {
-        let mut all = Vec::new();
-        nodes(&doc.root, &mut all);
         let mut plan = Plan {
             fields: Vec::new(),
             node_field: HashMap::new(),
@@ -212,6 +220,9 @@ impl Plan {
             prelude: HashMap::new(),
             images: HashMap::new(),
             gates: HashMap::new(),
+            rows: HashMap::new(),
+            dead: HashSet::new(),
+            row_actions: HashSet::new(),
         };
 
         if !doc.root_type.trim().is_empty() {
@@ -224,6 +235,9 @@ impl Plan {
                 ));
             }
         }
+        plan.find_rows(doc);
+        let mut all = Vec::new();
+        nodes(&doc.root, &plan.dead, &mut all);
         for (i, picture) in doc.images.iter().enumerate() {
             let slug: String = picture
                 .name
@@ -309,6 +323,35 @@ impl Plan {
         plan
     }
 
+    /// Finds the repeated rows, which of them can be drawn, and what is inside each.
+    fn find_rows(&mut self, doc: &Document) {
+        doc.walk_outside_rows(|n| {
+            let Widget::Repeat { list, .. } = &n.widget else {
+                return;
+            };
+            let list = list.trim();
+            if self.root.is_none() {
+                self.warnings.push(format!(
+                    "The repeated rows \"{}\" need a root type (the list is a field of it), so they are left out.",
+                    n.name
+                ));
+            } else if !is_binding_path(list) {
+                self.warnings.push(format!(
+                    "The list \"{list}\" of the repeated rows \"{}\" is not a path of fields (such as todos), so they are left out.",
+                    n.name
+                ));
+            } else {
+                for child in &n.children {
+                    child.walk(&mut |inner| {
+                        self.rows.insert(inner.id, list.to_owned());
+                    });
+                }
+                return;
+            }
+            self.dead.insert(n.id);
+        });
+    }
+
     /// Finds the choice widgets that keep one of the program's own enums, and says about those
     /// that name one wrongly (they keep the number of the item instead).
     fn find_enums(&mut self, all: &[&Node]) {
@@ -388,7 +431,15 @@ impl Plan {
             }
         }
 
-        // Actions.
+        // Actions. One raised in repeated rows says which row, so it carries the row's number.
+        for n in all {
+            if let Widget::Button { action, .. } = &n.widget
+                && self.rows.contains_key(&n.id)
+                && let Some(variant) = camel(action)
+            {
+                self.row_actions.insert(variant);
+            }
+        }
         for n in all {
             let Widget::Button { action, .. } = &n.widget else {
                 continue;
@@ -398,6 +449,13 @@ impl Plan {
             }
             match camel(action) {
                 Some(variant) => {
+                    if self.row_actions.contains(&variant) && !self.rows.contains_key(&n.id) {
+                        self.warnings.push(format!(
+                            "The action \"{action}\" is raised inside repeated rows, where it says which row; the button \"{}\" outside them raises nothing.",
+                            n.name
+                        ));
+                        continue;
+                    }
                     if !self.actions.contains(&variant) {
                         self.actions.push(variant.clone());
                     }
@@ -430,7 +488,15 @@ impl Plan {
             };
             let binding = binding.trim();
             if is_binding_path(binding) {
-                match types.get(binding) {
+                // In repeated rows the binding is a field of the element, not of the state.
+                let (key, place) = match self.rows.get(&n.id) {
+                    Some(list) => (
+                        format!("{list}[].{binding}"),
+                        format!("state.{list}[row].{binding}"),
+                    ),
+                    None => (binding.to_owned(), format!("state.{binding}")),
+                };
+                match types.get(&key) {
                     Some((other, first)) if *other != ty.rust() => self.warnings.push(format!(
                         "The binding \"{binding}\" is a {other} for \"{first}\" and a {} for \"{}\"; one of them will not compile.",
                         ty.rust(),
@@ -438,10 +504,10 @@ impl Plan {
                     )),
                     Some(_) => {}
                     None => {
-                        types.insert(binding.to_owned(), (ty.rust(), n.name.clone()));
+                        types.insert(key, (ty.rust(), n.name.clone()));
                     }
                 }
-                self.place.insert(n.id, format!("state.{binding}"));
+                self.place.insert(n.id, place);
                 continue;
             }
             self.warnings.push(if binding.is_empty() {
@@ -461,7 +527,7 @@ impl Plan {
                 .insert(n.id, format!("let mut {var}: {} = {init};", ty.rust()));
             self.place.insert(n.id, var);
         }
-        // `account` and `account.name` can't both be values.
+        // `account` and `account.name` can't both be values (nor `todos[].done` and `todos[].done.x`).
         let mut paths: Vec<&String> = types.keys().collect();
         paths.sort();
         for p in &paths {
@@ -509,7 +575,7 @@ impl Plan {
                 let code = match gate {
                     Gate::Always => continue,
                     Gate::Never => Ok("false".to_owned()),
-                    Gate::When(c) => self.condition(doc, c),
+                    Gate::When(c) => self.condition(doc, n.id, c),
                 };
                 match code {
                     Ok(code) => {
@@ -525,8 +591,8 @@ impl Plan {
     }
 
     /// A condition as a Rust expression.
-    fn condition(&self, doc: &Document, c: &Condition) -> Result<String, String> {
-        let node = doc.binding_node(&c.binding);
+    fn condition(&self, doc: &Document, from: NodeId, c: &Condition) -> Result<String, String> {
+        let node = doc.binding_node_from(Some(from), &c.binding);
         let kind = node.and_then(|n| n.widget.value_kind());
         c.check(kind)?;
         let (Some(node), Some(kind)) = (node, kind) else {
@@ -570,9 +636,47 @@ impl Plan {
         self.root.as_deref()
     }
 
-    /// The variant a button raises, if it raises one.
-    pub(crate) fn action(&self, id: NodeId) -> Option<&str> {
-        self.node_action.get(&id).map(String::as_str)
+    /// What a button pushes onto the actions, if it raises one: `Save`, or `Delete(row)` in rows.
+    pub(crate) fn action(&self, id: NodeId) -> Option<String> {
+        let variant = self.node_action.get(&id)?;
+        Some(if self.rows.contains_key(&id) {
+            format!("{variant}(row)")
+        } else {
+            variant.clone()
+        })
+    }
+
+    /// Whether a widget is inside repeated rows, so that its function is told which row.
+    pub(crate) fn in_row(&self, id: NodeId) -> bool {
+        self.rows.contains_key(&id)
+    }
+
+    /// The call that draws a node, from the function of its parent.
+    pub(crate) fn call(&self, id: NodeId) -> String {
+        let row = if self.in_row(id) { ", row" } else { "" };
+        format!("{}(ui, state, actions{row})", self.function(id))
+    }
+
+    /// Whether repeated rows can't be drawn, so that nothing in them is.
+    pub(crate) fn is_dead(&self, id: NodeId) -> bool {
+        self.dead.contains(&id)
+    }
+
+    /// The list a Repeat draws a row for, as a place in the state.
+    pub(crate) fn list_of(&self, n: &Node) -> String {
+        match &n.widget {
+            Widget::Repeat { list, .. } => format!("state.{}", list.trim()),
+            _ => "state".to_owned(),
+        }
+    }
+
+    /// What the program's own function is given for a widget: the state, or the element of the row
+    /// it is in.
+    pub(crate) fn subject(&self, id: NodeId) -> String {
+        match self.rows.get(&id) {
+            Some(list) => format!("&mut state.{list}[row]"),
+            None => "state".to_owned(),
+        }
     }
 
     /// The function that draws a node.
@@ -618,7 +722,12 @@ impl Plan {
         out.line("#[derive(Clone, Copy, Debug, PartialEq, Eq)]");
         out.open("pub enum Action {");
         for a in &self.actions {
-            out.line(&format!("{a},"));
+            if self.row_actions.contains(a) {
+                out.line("/// From the row with this number in the list.");
+                out.line(&format!("{a}(usize),"));
+            } else {
+                out.line(&format!("{a},"));
+            }
         }
         out.close("}");
         out.line("");

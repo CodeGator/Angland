@@ -283,8 +283,14 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
         n.widget.kind().name(),
         n.name.replace(['\n', '\r'], " ")
     ));
+    // Inside repeated rows, a node is told which row it is drawing.
+    let row = if plan.in_row(n.id) {
+        ", row: usize"
+    } else {
+        ""
+    };
     out.open(&format!(
-        "fn {}(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) -> Rect {{",
+        "fn {}(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>{row}) -> Rect {{",
         plan.function(n.id)
     ));
 
@@ -384,6 +390,9 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
     out.close("}");
     out.line("");
 
+    if plan.is_dead(n.id) {
+        return;
+    }
     let inside = Around::of(n);
     for child in &n.children {
         emit_node(out, plan, child, inside);
@@ -408,6 +417,108 @@ mod tests {
         let root = doc.root.id;
         doc.insert(root, 0, node).unwrap();
         doc
+    }
+
+    /// A design with a type of the program's own, and rows of `list` holding a button raising
+    /// `action`, a custom widget and a text edit bound to `title`.
+    fn rows(root_type: &str, list: &str, action: &str) -> Document {
+        let mut doc = Document::new();
+        doc.root_type = root_type.into();
+        let root = doc.root.id;
+        let mut repeat = doc.create(Kind::Repeat);
+        repeat.name = "Todos".into();
+        if let Widget::Repeat { list: l, .. } = &mut repeat.widget {
+            *l = list.into();
+        }
+        let repeat_id = repeat.id;
+        doc.insert(root, 0, repeat).unwrap();
+        let mut button = doc.create(Kind::Button);
+        button.name = "Delete".into();
+        if let Widget::Button { action: a, .. } = &mut button.widget {
+            *a = action.into();
+        }
+        doc.insert(repeat_id, 0, button).unwrap();
+        let mut custom = doc.create(Kind::Custom);
+        custom.name = "Stars".into();
+        if let Widget::Custom { function } = &mut custom.widget {
+            *function = "crate::stars".into();
+        }
+        doc.insert(repeat_id, 1, custom).unwrap();
+        let mut title = doc.create(Kind::TextEdit);
+        title.name = "Title".into();
+        if let Widget::TextEdit { binding, .. } = &mut title.widget {
+            *binding = "title".into();
+        }
+        doc.insert(repeat_id, 2, title).unwrap();
+        doc
+    }
+
+    #[test]
+    fn repeated_rows_loop_over_the_list_and_tell_each_row_which_it_is() {
+        let g = generate(&rows("crate::Todos", "todos", "delete"), FONTS);
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        let code = &g.code;
+        assert!(code.contains("for row in 0..state.todos.len() {"), "{code}");
+        assert!(code.contains("ui.push_id(row, |ui| {"));
+        // Each child is told the row, and keeps its value in the element.
+        assert!(code.contains("draw_delete(ui, state, actions, row);"));
+        assert!(code.contains(
+            "fn draw_title(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>, row: usize)"
+        ));
+        assert!(code.contains("&mut state.todos[row].title"));
+        // The action says which row, and the program's function is given the element.
+        assert!(code.contains("Delete(usize),"));
+        assert!(code.contains("actions.push(Action::Delete(row));"));
+        assert!(code.contains("crate::stars(ui, &mut state.todos[row])"));
+        // The rows' own functions are not told a row: they are not in one.
+        assert!(code.contains(
+            "fn draw_todos(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) -> Rect"
+        ));
+    }
+
+    #[test]
+    fn rows_that_cannot_be_drawn_are_left_out_and_say_why() {
+        let g = generate(&rows("", "todos", "delete"), FONTS);
+        assert!(
+            g.warnings.iter().any(|w| w.contains("need a root type")),
+            "{:?}",
+            g.warnings
+        );
+        assert!(g.code.contains("(no list)"));
+        assert!(
+            !g.code.contains("fn draw_delete"),
+            "what is in them is left out"
+        );
+        assert!(!g.code.contains("title"), "and so are their values");
+
+        let g = generate(&rows("crate::Todos", "not a path", "delete"), FONTS);
+        assert!(
+            g.warnings
+                .iter()
+                .any(|w| w.contains("not a path of fields")),
+            "{:?}",
+            g.warnings
+        );
+        assert!(g.code.contains("(no list)"));
+    }
+
+    #[test]
+    fn an_action_in_rows_and_outside_them_is_raised_only_from_the_rows() {
+        let mut doc = rows("crate::Todos", "todos", "delete");
+        let mut outside = doc.create(Kind::Button);
+        outside.name = "Delete all".into();
+        if let Widget::Button { action, .. } = &mut outside.widget {
+            *action = "delete".into();
+        }
+        let root = doc.root.id;
+        doc.insert(root, 1, outside).unwrap();
+        let g = generate(&doc, FONTS);
+        assert!(
+            g.warnings.iter().any(|w| w.contains("Delete all")),
+            "{:?}",
+            g.warnings
+        );
+        assert_eq!(g.code.matches("Action::Delete(row)").count(), 1);
     }
 
     #[test]

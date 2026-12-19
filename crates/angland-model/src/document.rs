@@ -114,6 +114,30 @@ impl Node {
         self.children.iter().find_map(|c| c.find(id))
     }
 
+    /// The nodes from here down to `id`, this one first and `id` last.
+    fn path_to(&self, id: NodeId) -> Option<Vec<&Node>> {
+        if self.id == id {
+            return Some(vec![self]);
+        }
+        self.children.iter().find_map(|c| {
+            let mut path = c.path_to(id)?;
+            path.insert(0, self);
+            Some(path)
+        })
+    }
+
+    /// Like `walk`, but does not go inside repeated rows: what is there is a field of an element
+    /// of a list, not a value of its own.
+    pub fn walk_outside_rows<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
+        f(self);
+        if matches!(self.widget, Widget::Repeat { .. }) {
+            return;
+        }
+        for c in &self.children {
+            c.walk_outside_rows(f);
+        }
+    }
+
     fn find_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         if self.id == id {
             return Some(self);
@@ -129,7 +153,8 @@ impl Node {
         }
     }
 
-    fn walk<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
+    /// Calls `f` on this node and everything inside it, parents before children.
+    pub fn walk<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
         f(self);
         for c in &self.children {
             c.walk(f);
@@ -191,16 +216,50 @@ impl Document {
         }
     }
 
-    /// The first widget that keeps its value under `binding`.
+    /// The repeated rows (a Repeat) that `id` is inside, the nearest one. A Repeat is not inside
+    /// itself.
+    #[must_use]
+    pub fn repeat_of(&self, id: NodeId) -> Option<&Node> {
+        let path = self.root.path_to(id)?;
+        path[..path.len() - 1]
+            .iter()
+            .rev()
+            .find(|n| matches!(n.widget, Widget::Repeat { .. }))
+            .copied()
+    }
+
+    /// The first widget that keeps its value under `binding`, not counting those in repeated rows
+    /// (what they are bound to is a field of an element, which only the rows can see).
     #[must_use]
     pub fn binding_node(&self, binding: &str) -> Option<&Node> {
+        self.binding_node_from(None, binding)
+    }
+
+    /// The widget a condition on the widget `from` means by `binding`: one in the same repeated
+    /// rows if there is one (the row's own field), otherwise one outside any rows.
+    #[must_use]
+    pub fn binding_node_from(&self, from: Option<NodeId>, binding: &str) -> Option<&Node> {
         let binding = binding.trim();
+        if binding.is_empty() {
+            return None;
+        }
+        let keeps = |n: &Node| n.widget.binding().is_some_and(|b| b.trim() == binding);
+        if let Some(rows) = from.and_then(|f| self.repeat_of(f)) {
+            let mut found = None;
+            for c in &rows.children {
+                c.walk(&mut |n| {
+                    if found.is_none() && keeps(n) {
+                        found = Some(n.id);
+                    }
+                });
+            }
+            if let Some(id) = found {
+                return self.get(id);
+            }
+        }
         let mut found = None;
-        self.walk(|n| {
-            if found.is_none()
-                && !binding.is_empty()
-                && n.widget.binding().is_some_and(|b| b.trim() == binding)
-            {
+        self.root.walk_outside_rows(&mut |n| {
+            if found.is_none() && keeps(n) {
                 found = Some(n.id);
             }
         });
@@ -208,19 +267,59 @@ impl Document {
     }
 
     /// The bindings a condition can test, each once, with the kind of value it keeps, in the
-    /// order they come in the document.
+    /// order they come in the document. Outside repeated rows.
     #[must_use]
     pub fn testable_bindings(&self) -> Vec<(String, crate::gate::ValueKind)> {
+        self.testable_bindings_from(None)
+    }
+
+    /// The bindings a condition on the widget `from` can test: the fields of its own repeated rows
+    /// first, if it is in some, then those outside.
+    #[must_use]
+    pub fn testable_bindings_from(
+        &self,
+        from: Option<NodeId>,
+    ) -> Vec<(String, crate::gate::ValueKind)> {
         let mut out: Vec<(String, crate::gate::ValueKind)> = Vec::new();
-        self.walk(|n| {
+        let mut add = |n: &Node| {
             if let (Some(b), Some(kind)) = (n.widget.binding(), n.widget.value_kind()) {
                 let b = b.trim();
                 if !b.is_empty() && !out.iter().any(|(name, _)| name == b) {
                     out.push((b.to_owned(), kind));
                 }
             }
-        });
+        };
+        if let Some(rows) = from.and_then(|f| self.repeat_of(f)) {
+            for c in &rows.children {
+                c.walk(&mut |n| add(n));
+            }
+        }
+        self.root.walk_outside_rows(&mut |n| add(n));
         out
+    }
+
+    /// Why `node` can't go inside `parent`, if it can't: repeated rows hold neither more rows nor
+    /// anything that floats over the rest (it would be there once for every row).
+    fn placement_problem(&self, node: &Node, parent: NodeId) -> Option<&'static str> {
+        let in_rows = self
+            .get(parent)
+            .is_some_and(|p| matches!(p.widget, Widget::Repeat { .. }))
+            || self.repeat_of(parent).is_some();
+        if !in_rows {
+            return None;
+        }
+        let (mut rows, mut floating) = (false, false);
+        node.walk(&mut |n| {
+            rows |= matches!(n.widget, Widget::Repeat { .. });
+            floating |= n.widget.is_floating();
+        });
+        if rows {
+            Some("repeated rows can't go inside repeated rows")
+        } else if floating {
+            Some("a window, dialog or panel can't go inside repeated rows")
+        } else {
+            None
+        }
     }
 
     /// Keeps a picture in the document under a name no other picture has, and returns the name.
@@ -314,6 +413,12 @@ impl Document {
         self.root.walk(&mut f);
     }
 
+    /// Calls `f` on every node that is not inside repeated rows (the Repeat itself is called, what
+    /// is in it is not).
+    pub fn walk_outside_rows<'a>(&'a self, mut f: impl FnMut(&'a Node)) {
+        self.root.walk_outside_rows(&mut f);
+    }
+
     /// Whether `ancestor` is `id` or contains it.
     #[must_use]
     pub fn contains(&self, ancestor: NodeId, id: NodeId) -> bool {
@@ -336,6 +441,9 @@ impl Document {
         }
         if matches!(node.widget, Widget::Panel { .. }) && parent != self.root.id {
             return Err(Error::NotAllowed("a panel can only go in the top layout"));
+        }
+        if let Some(why) = self.placement_problem(&node, parent) {
+            return Err(Error::NotAllowed(why));
         }
         let p = self.get_mut(parent).ok_or(Error::NoSuchNode)?;
         if !p.widget.is_container() {
@@ -382,6 +490,12 @@ impl Document {
         {
             // Checked before it is taken out: a node that fails to go in would be lost.
             return Err(Error::NotAllowed("a panel can only go in the top layout"));
+        }
+        if let Some(why) = self
+            .get(id)
+            .and_then(|n| self.placement_problem(n, new_parent))
+        {
+            return Err(Error::NotAllowed(why));
         }
         let index = if old_parent == new_parent && index > old_index {
             index - 1
@@ -476,6 +590,23 @@ impl Document {
                     n.name
                 ));
             }
+            if matches!(n.widget, Widget::Repeat { .. }) {
+                for c in &n.children {
+                    c.walk(&mut |inner| {
+                        if matches!(inner.widget, Widget::Repeat { .. }) {
+                            problem = Some(format!(
+                                "\"{}\" has repeated rows inside it, inside \"{}\"'s rows",
+                                inner.name, n.name
+                            ));
+                        } else if inner.widget.is_floating() {
+                            problem = Some(format!(
+                                "\"{}\" is a window, dialog or panel inside repeated rows",
+                                inner.name
+                            ));
+                        }
+                    });
+                }
+            }
             if !seen.insert(n.id) {
                 problem = Some(format!("the id {} is used twice", n.id.0));
             }
@@ -510,6 +641,99 @@ mod tests {
         doc.insert(doc.root.id, 1, row).unwrap();
         doc.insert(r, 0, button).unwrap();
         (doc, l, r, b)
+    }
+
+    /// The root holding a Repeat with a text box "title" and a check box "done" in it, and a
+    /// check box "done" outside, which is another value.
+    fn rows() -> (Document, NodeId, NodeId, NodeId, NodeId) {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut outside = doc.create(Kind::Checkbox);
+        if let Widget::Checkbox { binding, .. } = &mut outside.widget {
+            *binding = "done".into();
+        }
+        let outside_id = outside.id;
+        let repeat = doc.create(Kind::Repeat);
+        let repeat_id = repeat.id;
+        doc.insert(root, 0, outside).unwrap();
+        doc.insert(root, 1, repeat).unwrap();
+        let mut inside = doc.create(Kind::Checkbox);
+        if let Widget::Checkbox { binding, .. } = &mut inside.widget {
+            *binding = "done".into();
+        }
+        let inside_id = inside.id;
+        doc.insert(repeat_id, 0, inside).unwrap();
+        let mut title = doc.create(Kind::TextEdit);
+        if let Widget::TextEdit { binding, .. } = &mut title.widget {
+            *binding = "title".into();
+        }
+        let title_id = title.id;
+        doc.insert(repeat_id, 1, title).unwrap();
+        (doc, repeat_id, outside_id, inside_id, title_id)
+    }
+
+    #[test]
+    fn rows_hold_neither_rows_nor_things_that_float() {
+        let (mut doc, repeat, _, inside, _) = rows();
+        let root = doc.root.id;
+        for kind in [Kind::Repeat, Kind::Window, Kind::Modal] {
+            let node = doc.create(kind);
+            assert!(doc.insert(repeat, 0, node).is_err(), "{kind:?}");
+        }
+        // Deeper in the rows too, and by moving.
+        let group = doc.create(Kind::Group);
+        let group_id = group.id;
+        doc.insert(repeat, 0, group).unwrap();
+        let node = doc.create(Kind::Modal);
+        assert!(doc.insert(group_id, 0, node).is_err());
+        let window = doc.create(Kind::Window);
+        let window_id = window.id;
+        doc.insert(root, 0, window).unwrap();
+        assert!(doc.move_node(window_id, group_id, 0).is_err());
+        assert!(doc.get(window_id).is_some(), "a refused move loses nothing");
+        // Rows with a window in them can't be moved in either, and an ordinary widget can.
+        assert!(doc.move_node(inside, group_id, 0).is_ok());
+        let rows = doc.create(Kind::Repeat);
+        assert!(doc.insert(group_id, 0, rows).is_err());
+    }
+
+    #[test]
+    fn a_file_with_rows_inside_rows_is_refused() {
+        let (mut doc, repeat, ..) = rows();
+        // Built by hand, since the editing operations refuse it.
+        let inner = doc.create(Kind::Repeat);
+        doc.get_mut(repeat).unwrap().children.push(inner);
+        let text = doc.to_ron().unwrap();
+        assert!(Document::from_ron(&text).is_err());
+    }
+
+    #[test]
+    fn a_condition_in_rows_means_the_rows_own_field_first() {
+        let (doc, repeat, outside, inside, title) = rows();
+        // From outside: the value outside. From a row: the row's own.
+        assert_eq!(doc.binding_node("done").unwrap().id, outside);
+        assert_eq!(
+            doc.binding_node_from(Some(title), "done").unwrap().id,
+            inside
+        );
+        assert_eq!(
+            doc.binding_node_from(Some(outside), "done").unwrap().id,
+            outside
+        );
+        // The rows' fields can't be reached from outside, and the Repeat itself is outside them.
+        assert!(doc.binding_node("title").is_none());
+        assert!(doc.binding_node_from(Some(repeat), "title").is_none());
+        assert!(doc.binding_node_from(Some(title), "title").is_some());
+        let names = |from| -> Vec<String> {
+            doc.testable_bindings_from(from)
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect()
+        };
+        assert_eq!(names(None), ["done"]);
+        assert_eq!(names(Some(title)), ["done", "title"]);
+        assert_eq!(doc.repeat_of(title).unwrap().id, repeat);
+        assert!(doc.repeat_of(repeat).is_none());
     }
 
     #[test]

@@ -81,6 +81,8 @@ pub enum Kind {
     Group,
     /// A container with a title that opens and closes.
     Collapsing,
+    /// A container drawn once for each element of a list (a `Vec`) of the program's.
+    Repeat,
     /// A container that scrolls when its contents are too tall.
     ScrollArea,
     /// A container whose children are pages, one shown at a time, chosen by tabs named for them.
@@ -97,12 +99,13 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the palette shows them.
-    pub const ALL: [Kind; 26] = [
+    pub const ALL: [Kind; 27] = [
         Kind::Vertical,
         Kind::Horizontal,
         Kind::Grid,
         Kind::Group,
         Kind::Collapsing,
+        Kind::Repeat,
         Kind::ScrollArea,
         Kind::Tabs,
         Kind::Window,
@@ -151,6 +154,7 @@ impl Kind {
             Kind::Grid => "Grid",
             Kind::Group => "Group",
             Kind::Collapsing => "Collapsing header",
+            Kind::Repeat => "Repeated rows",
             Kind::ScrollArea => "Scroll area",
             Kind::Tabs => "Tabs",
             Kind::Window => "Window",
@@ -168,6 +172,7 @@ impl Kind {
             | Kind::Grid
             | Kind::Group
             | Kind::Collapsing
+            | Kind::Repeat
             | Kind::ScrollArea
             | Kind::Tabs
             | Kind::Window
@@ -577,6 +582,19 @@ pub enum Widget {
     },
     /// Children in an area that scrolls when they don't fit its height.
     ScrollArea,
+    /// Children top to bottom, drawn once for each element of a list of the program's. What they
+    /// are bound to is a field of that element (`done`, not `todos.done`).
+    Repeat {
+        /// The path of the list in the program's own type (`todos`, or `account.todos`): a `Vec`
+        /// whose elements have the fields the children are bound to.
+        list: String,
+        /// How many rows the designer draws, since it has no list. (The program has as many as its
+        /// list.)
+        rows: usize,
+        /// The gap between rows and between children, in points; the theme's if not set.
+        #[serde(default)]
+        spacing: Option<f32>,
+    },
     /// Children in a window over the rest, shown while its flag is true.
     Window {
         /// The title.
@@ -833,6 +851,11 @@ impl Widget {
                 open: true,
             },
             Kind::ScrollArea => Widget::ScrollArea,
+            Kind::Repeat => Widget::Repeat {
+                list: String::new(),
+                rows: 3,
+                spacing: None,
+            },
             Kind::Window => Widget::Window {
                 title: "Window".into(),
                 binding: String::new(),
@@ -880,6 +903,7 @@ impl Widget {
             Widget::Grid { .. } => Kind::Grid,
             Widget::Group { .. } => Kind::Group,
             Widget::Collapsing { .. } => Kind::Collapsing,
+            Widget::Repeat { .. } => Kind::Repeat,
             Widget::Tabs { .. } => Kind::Tabs,
             Widget::Window { .. } => Kind::Window,
             Widget::Modal { .. } => Kind::Modal,
@@ -903,6 +927,7 @@ impl Widget {
             Widget::Vertical { .. }
             | Widget::Group { .. }
             | Widget::Collapsing { .. }
+            | Widget::Repeat { .. }
             | Widget::Tabs { .. }
             | Widget::Window { .. }
             | Widget::Modal { .. }
@@ -944,6 +969,24 @@ impl Widget {
     /// The name of the value this widget keeps, if it keeps one. Empty means it keeps its own.
     #[must_use]
     pub fn binding(&self) -> Option<&str> {
+        match self {
+            Widget::TextEdit { binding, .. }
+            | Widget::Checkbox { binding, .. }
+            | Widget::ColorPicker { binding, .. }
+            | Widget::Tabs { binding, .. }
+            | Widget::Window { binding, .. }
+            | Widget::Modal { binding, .. }
+            | Widget::Slider { binding, .. }
+            | Widget::DragValue { binding, .. }
+            | Widget::ComboBox { binding, .. }
+            | Widget::RadioGroup { binding, .. }
+            | Widget::ProgressBar { binding, .. } => Some(binding),
+            _ => None,
+        }
+    }
+
+    /// The name of the value this widget keeps, to change it.
+    pub fn binding_mut(&mut self) -> Option<&mut String> {
         match self {
             Widget::TextEdit { binding, .. }
             | Widget::Checkbox { binding, .. }
@@ -1110,6 +1153,20 @@ impl Widget {
             Widget::Vertical { spacing: s }
             | Widget::Horizontal { spacing: s }
             | Widget::Group { spacing: s } => vec![spacing(s)],
+            Widget::Repeat {
+                list,
+                rows,
+                spacing: s,
+            } => vec![
+                text("List", list),
+                Prop::Count {
+                    label: "Sample rows",
+                    value: rows,
+                    min: 1,
+                    max: 20,
+                },
+                spacing(s),
+            ],
             Widget::Grid {
                 columns,
                 spacing: s,
@@ -1195,7 +1252,7 @@ mod tests {
             assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
         }
         // ALL is how the palette lists them: nothing may be missing.
-        assert_eq!(Kind::ALL.len(), 26);
+        assert_eq!(Kind::ALL.len(), 27);
     }
 
     #[test]

@@ -21,14 +21,15 @@ designer, which is far larger.
 
 ## 4. Tables and rich text
 
-*Missing:* tables (they need rows from a `Vec`, item 5), and rich text beyond labels.
+*Missing:* tables (repeated rows from a `Vec` exist now, so a table is rows laid out in a grid with
+a header), and rich text beyond labels.
 
 ## 5. Behaviour that depends on state
 
-*Missing:* rows repeated from a `Vec`, tab order and keyboard shortcuts.
+*Missing:* tab order and keyboard shortcuts.
 
 Without these, generated code must be edited by hand, which Angland's "never edit the generated
-file" rule rules out.
+file" rule rules out. (Visible and enabled conditions and repeated rows are done.)
 
 ## 6. Live loading in generated code
 

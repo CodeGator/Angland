@@ -12,6 +12,7 @@ pub(crate) fn of(kind: Kind) -> &'static str {
         Kind::Grid => icon::SQUARES_FOUR,
         Kind::Group => icon::SELECTION,
         Kind::Collapsing => icon::CARET_CIRCLE_DOWN,
+        Kind::Repeat => icon::LIST_BULLETS,
         Kind::ScrollArea => icon::ARROWS_VERTICAL,
         Kind::Tabs => icon::BROWSERS,
         Kind::Window => icon::APP_WINDOW,

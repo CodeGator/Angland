@@ -149,3 +149,24 @@ fn frame_loop<S>(
         labels,
     }
 }
+
+/// One row of [`Todos`], which `samples/rows.frx` binds the widgets of its repeated rows to.
+#[derive(Default)]
+pub struct Todo {
+    pub done: bool,
+    pub title: String,
+}
+
+/// A program's own type with a list, for `samples/rows.frx`. It starts with as many rows as the
+/// sample's designer draws, each with the values its widgets start with.
+pub struct Todos {
+    pub todos: Vec<Todo>,
+}
+
+impl Default for Todos {
+    fn default() -> Self {
+        Self {
+            todos: (0..3).map(|_| Todo::default()).collect(),
+        }
+    }
+}

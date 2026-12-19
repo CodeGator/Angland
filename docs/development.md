@@ -16,6 +16,9 @@ angland-cli        generate / generate --check on a .frx file, using codegen's `
       |            `files::stale` (the same ones the designer's Export uses)
 angland-build      generate(design, output) for a build.rs: rerun-if-changed, warnings to Cargo,
       |            writes only when the output differs; generate_with_test also writes the screen test
+angland-runtime Repeat: `row_copy` clones the children per sample row with bindings rewritten to
+      |            `list[i].field`. angland-codegen: `plan.rows` marks nodes in rows (their functions
+      |            take `row`), `plan.dead` the rows it cannot draw.
 angland-runtime `Reloader` (not wasm): follows a .frx file by modified time, keeps the last good
       |            design when a save is broken; examples/live draws with it
 angland-codegen `generate_test(doc, module)` (screen_test.rs): an egui_kittest snapshot test of the

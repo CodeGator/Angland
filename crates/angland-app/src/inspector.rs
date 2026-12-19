@@ -38,7 +38,7 @@ impl App {
         let theme = self.doc.theme.clone();
         let images: Vec<String> = self.doc.images.iter().map(|i| i.name.clone()).collect();
         let mut import_image = false;
-        let testable = self.doc.testable_bindings();
+        let testable = self.doc.testable_bindings_from(Some(id));
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };

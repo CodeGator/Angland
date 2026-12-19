@@ -68,7 +68,18 @@ quotes; git has those.
   (always, never, or `When(Condition{binding, test, value})`). A condition that makes no sense
   (unknown binding, wrong test for the value, enum) counts as true and warns in generated code.
   Hidden: nothing drawn, no room (a grid cell is not kept); disabled: `add_enabled_ui(false)`;
-  Design draws both dimmed. Still to do: repeated rows, shortcuts and tab order.
+  Design draws both dimmed. Still to do: shortcuts and tab order.
+- **Repeated rows (item 5, second part):** `Widget::Repeat { list, rows, spacing }` is a column that
+  draws its children once per element of the program's own `Vec` (`list`, a path in the root type;
+  needs a root type, else it warns and is left out with what is in it). Children bind to fields of the
+  element (`done`, not `todos.done`); a condition inside rows means the row's own field first, then
+  one outside (`Document::binding_node_from`). Generated: `for row in 0..state.list.len()`, every
+  function inside rows takes `row: usize`, a button's action carries it (`Action::Delete(usize)`;
+  the same action outside rows is dropped with a warning), and a Custom widget in a row is given the
+  element (`&mut state.list[row]`), not the state. Rows can't hold rows, windows, modals or panels.
+  The designer/runtime draw `rows` sample rows by cloning the children with bindings rewritten to
+  `list[i].field`; only the first row can be selected, the rest are dimmed. Alignment memory (`aligned`,
+  `along`) is keyed by node id, so rows share it. `samples/rows.frx` is compiled in parity.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
@@ -98,10 +109,10 @@ quotes; git has those.
   `UPDATE_SNAPSHOTS=1` on the owner's GPU). **Not known:** whether the Windows CI runner (no GPU)
   renders it the same; if not, loosen the threshold or skip the test in CI. The generated modules in
   the example carry `#[rustfmt::skip]`, since build.rs rewrites them unformatted.
-- Widgets in 0.1.0 (20): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
-  area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
-  Progress bar, Spinner, Separator, Spacer, Custom. `samples/controls.frx` uses most of them. Not yet seen
-  in the app by the owner.
+- Widgets in 0.1.0 (27): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Repeated rows,
+  Scroll area, Tabs, Window, Modal, Panel; Label, Button, Text edit, Check box, Hyperlink; Slider,
+  Drag value, Colour picker, Combo box, Radio group; Progress bar, Spinner, Separator, Spacer,
+  Image, Custom. `samples/controls.frx` uses most of them. Not yet seen in the app by the owner.
 
 ## Open work
 

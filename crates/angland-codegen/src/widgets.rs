@@ -147,7 +147,7 @@ fn children(out: &mut Out, plan: &Plan, n: &Node) {
         _ => None,
     };
     for (i, child) in n.drawn_in_order().enumerate() {
-        out.line(&format!("{}(ui, state, actions);", plan.function(child.id)));
+        out.line(&format!("{};", plan.call(child.id)));
         if let Some(columns) = columns
             && (i + 1) % columns == 0
         {
@@ -179,10 +179,7 @@ fn place_children(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Siz
         ));
         out.line("let mut used = Rect::NOTHING;");
         for child in n.drawn_in_order() {
-            out.line(&format!(
-                "used = used.union({}(ui, state, actions));",
-                plan.function(child.id)
-            ));
+            out.line(&format!("used = used.union({});", plan.call(child.id)));
         }
         out.line("used");
         out.close("});");
@@ -255,6 +252,25 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             out.line(".response");
             out.line(".rect");
         }
+        Widget::Repeat { spacing, .. } => {
+            if plan.is_dead(n.id) {
+                out.line("ui.label(\"(no list)\").rect");
+                return;
+            }
+            out.open("ui.vertical(|ui| {");
+            if let Some(s) = spacing {
+                out.line(&format!("set_spacing(ui, {});", fl(*s)));
+            }
+            fit(out, width, height);
+            out.open(&format!("for row in 0..{}.len() {{", plan.list_of(n)));
+            out.open("ui.push_id(row, |ui| {");
+            children(out, plan, n);
+            out.close("});");
+            out.close("}");
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
         Widget::Collapsing { title, open } => {
             out.open(&format!(
                 "let response = egui::CollapsingHeader::new({})",
@@ -289,10 +305,7 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             out.line("ui.separator();");
             out.open(&format!("match {field} {{"));
             for (i, page) in n.children.iter().enumerate() {
-                out.line(&format!(
-                    "{i} => {{ {}(ui, state, actions); }}",
-                    plan.function(page.id)
-                ));
+                out.line(&format!("{i} => {{ {}; }}", plan.call(page.id)));
             }
             out.line("_ => {}");
             out.close("}");
@@ -619,7 +632,8 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
                 // The program's own code draws in a ui of the size asked for, and what it used is
                 // what was placed.
                 out.line(&format!(
-                    "let rect = ui.scope(|ui| {function}(ui, state)).response.rect;"
+                    "let rect = ui.scope(|ui| {function}(ui, {})).response.rect;",
+                    plan.subject(n.id)
                 ));
                 out.line(
                     "rect.union(Rect::from_min_size(rect.min, egui::vec2(w.unwrap_or(0.0), h.unwrap_or(0.0))))",
