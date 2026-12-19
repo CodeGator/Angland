@@ -1,0 +1,44 @@
+<#
+.SYNOPSIS
+  Build the Angland release programs and their Windows installer (.msi).
+
+.DESCRIPTION
+  Requires the WiX Toolset v5 on PATH, with its UI extension:
+    dotnet tool install --global wix --version 5.0.2
+    wix extension add -g WixToolset.UI.wixext/5.0.2
+  Output: target\installer\Angland-<version>-x64.msi
+
+.PARAMETER Manufacturer
+  Publisher name shown in Windows' installed-apps list.
+#>
+param([string]$Manufacturer = "CodeGator")
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+Write-Host "Building the designer and the command-line tool..."
+cargo build --release --locked -p angland-app --bin angland
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+cargo build --release --locked -p angland-cli --bin angland-cli
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+
+# Version from the workspace manifest (MSI versions are major.minor.patch).
+$version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+    Where-Object { $_.name -eq "angland-app" } | Select-Object -ExpandProperty version
+$version = ($version -split "[-+]")[0]
+
+$out = Join-Path $root "target\installer"
+New-Item -ItemType Directory -Force $out | Out-Null
+$msi = Join-Path $out "Angland-$version-x64.msi"
+
+Write-Host "Building installer $msi ..."
+wix build installer\angland.wxs -arch x64 -ext WixToolset.UI.wixext `
+    -d "Version=$version" `
+    -d "Manufacturer=$Manufacturer" `
+    -d "BinDir=$(Join-Path $root 'target\release')" `
+    -d "AssetsDir=$(Join-Path $root 'assets')" `
+    -d "RootDir=$root" `
+    -o $msi
+if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+Write-Host "Done: $msi"

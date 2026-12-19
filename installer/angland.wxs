@@ -1,0 +1,90 @@
+<!--
+  Angland Windows installer (WiX Toolset v4/v5).
+  Built by tools/build-installer.ps1, which passes Version, BinDir,
+  AssetsDir, RootDir and Manufacturer.
+
+  UpgradeCode must never change: it is how Windows recognises a newer
+  Angland as an upgrade of an installed one.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Angland"
+           Manufacturer="$(var.Manufacturer)"
+           Version="$(var.Version)"
+           UpgradeCode="88689DBB-E559-41B8-AB21-3CA62D28CB31"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Angland is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="angland.ico" SourceFile="$(var.AssetsDir)\angland.ico" />
+    <Property Id="ARPPRODUCTICON" Value="angland.ico" />
+
+    <!-- The screens: welcome, folder, confirm. WiX's set also has a licence
+         page, which is stepped over: the GPL asks nobody to accept it in order
+         to install. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+               Order="5" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg"
+               Order="5" />
+    </UI>
+
+    <!-- A newer version goes where the installed one is: the folder is written
+         to the registry (below) and read back here, unless one is given on the
+         command line. -->
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousFolder" Root="HKLM" Key="Software\CodeGator\Angland"
+                      Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" After="AppSearch"
+                 Sequence="both" Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Angland">
+        <Component Id="MainExecutable" Guid="28ACA072-EBB3-4660-8D17-B1BF7C5D65EA">
+          <File Id="AnglandExe" Source="$(var.BinDir)\angland.exe" KeyPath="yes" />
+          <!-- The file association's icon must be an installed file in the
+               same component. -->
+          <File Id="AnglandIconFile" Source="$(var.AssetsDir)\angland.ico" />
+          <RegistryValue Root="HKLM" Key="Software\CodeGator\Angland" Name="InstallFolder"
+                         Type="string" Value="[INSTALLFOLDER]" />
+          <!-- Double-clicking a .frx design file opens it in the designer. -->
+          <ProgId Id="Angland.Design" Description="Angland design" Icon="AnglandIconFile">
+            <Extension Id="frx" ContentType="application/x-angland-design">
+              <Verb Id="open" Command="Open" TargetFile="AnglandExe" Argument="&quot;%1&quot;" />
+            </Extension>
+          </ProgId>
+        </Component>
+        <!-- The command-line generator, beside the designer. -->
+        <Component Id="CommandLineTool" Guid="88667826-EFDD-4B37-8B0C-8196BB4F7D4F">
+          <File Id="AnglandCliExe" Source="$(var.BinDir)\angland-cli.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Start-menu shortcut in its own component, tracked by a per-user
+         registry value (the pattern Windows Installer validation expects). -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="Angland"
+                  Description="A visual designer for egui interfaces"
+                  Target="[INSTALLFOLDER]angland.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="angland.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Angland" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Angland">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="CommandLineTool" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

@@ -1,7 +1,7 @@
-# Checks Angland, then builds the Windows program (a portable zip) and the web version (a zip of a
-# folder to serve), neither code-signed. On the release branch it also drafts the GitHub release;
-# publishing it is done by hand (HANDOFF.md). Not yet run: the first release will show what needs
-# fixing.
+# Checks Angland, then builds the Windows program (an installer and a portable zip) and the web
+# version (a zip of a folder to serve), none of them code-signed. On the release branch it also
+# drafts the GitHub release; publishing it is done by hand (HANDOFF.md). Not yet run: the first
+# release will show what needs fixing.
 name: Release
 
 on:
@@ -67,12 +67,16 @@ jobs:
         shell: pwsh
         run: cargo test --locked --workspace
 
-      - name: Build the program
-        run: cargo build --locked --release --package angland-app --bin angland
+      - name: Install WiX
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
 
-      # The command-line generator goes in the portable zip beside the designer.
-      - name: Build the command-line tool
-        run: cargo build --locked --release --package angland-cli --bin angland-cli
+      # Builds the designer and the command-line tool (which go in the portable zip too), then the
+      # installer.
+      - name: Build the programs and the installer
+        shell: pwsh
+        run: ./tools/build-installer.ps1
 
       # The command-line tool must be the same version as the wasm-bindgen the app was built with.
       - name: Install wasm-bindgen-cli
@@ -91,6 +95,12 @@ jobs:
         run: |
           $output = (New-Item -ItemType Directory -Force dist/release).FullName
 
+          # An MSI version is numbers only, so the build script's file name has no "-rc.1" or
+          # the like. The release file's name has it.
+          $built = "target/installer/Angland-$($env:VERSION -replace '[-+].*$')-x64.msi"
+          $msi = Join-Path $output "Angland-$env:VERSION-x64.msi"
+          Copy-Item -LiteralPath $built -Destination $msi
+
           $portable = Join-Path $output "Angland-$env:VERSION-x64-portable.zip"
           Compress-Archive -LiteralPath target/release/angland.exe, target/release/angland-cli.exe, LICENSE -DestinationPath $portable -Force
 
@@ -98,7 +108,7 @@ jobs:
           Compress-Archive -Path dist/web/* -DestinationPath $web -Force
 
           # sha256sum's format: lower-case hash, two spaces, bare name, LF.
-          $sums = foreach ($file in $portable, $web) {
+          $sums = foreach ($file in $msi, $portable, $web) {
               "{0}  {1}`n" -f (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $file -Leaf)
           }
           [IO.File]::WriteAllText((Join-Path $output 'SHA256SUMS.txt'), ($sums -join ''))
@@ -135,7 +145,7 @@ jobs:
           title="Angland $tag"
           prerelease=false
           if [[ $VERSION == *-* ]]; then prerelease=true; fi
-          files=(*.zip SHA256SUMS.txt)
+          files=(*.msi *.zip SHA256SUMS.txt)
           refuse() {
             echo "::error::$1 A published release is never changed: raise the version in Cargo.toml."
             exit 1

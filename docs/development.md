@@ -88,6 +88,17 @@ cargo check --target wasm32-unknown-unknown -p angland-app
 `crates/angland-app/web/index.html` next to the output in `dist/web`. The `wasm-bindgen` command
 must be the same version as the library in `Cargo.lock`.
 
+## The Windows installer
+
+`tools/build-installer.ps1` builds the release programs and `target\installer\Angland-<version>-x64.msi`
+from `installer/angland.wxs`. It needs the WiX Toolset
+(`dotnet tool install --global wix --version 5.0.2`, then
+`wix extension add -g WixToolset.UI.wixext/5.0.2`). The installer puts the designer and
+`angland-cli` in Program Files, adds a Start-menu shortcut and makes `.frx` files open in the
+designer (it is started with the file's path, which `App::open_file` opens). Never change the
+`UpgradeCode` in the `.wxs`: Windows uses it to see a newer Angland as an upgrade. The icon is drawn
+by `cargo xtask icon` (`xtask/src/icon.rs`) into `assets/`.
+
 ## README pictures
 
 `docs/images/` holds the pictures in the README. They are drawn without a window by

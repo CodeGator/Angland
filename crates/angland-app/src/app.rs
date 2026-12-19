@@ -131,6 +131,13 @@ impl App {
         app
     }
 
+    /// Opens the file at `path` when the first frame is drawn, as if it had been picked in the
+    /// open dialog: for a file the program was started with (a double-clicked `.frx`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_file(&mut self, path: &std::path::Path) {
+        self.files.open_path(path);
+    }
+
     pub(crate) fn blank() -> Self {
         let doc = Document::new();
         Self {
@@ -944,6 +951,31 @@ mod tests {
                 }],
             );
         }
+    }
+
+    #[test]
+    fn a_file_the_program_was_started_with_is_opened_and_a_bad_one_is_said() {
+        let dir = std::env::temp_dir().join(format!("angland-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, _) = app_with_row();
+        let file = dir.join("design.frx");
+        std::fs::write(&file, source.doc.to_ron().unwrap()).unwrap();
+
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        app.open_file(&file);
+        h.frame(&mut app, vec![]);
+        assert_eq!(app.doc, source.doc);
+        assert_eq!(app.file_name.as_deref(), Some("design.frx"));
+        assert_eq!(app.path.as_deref(), Some(file.as_path()));
+        assert!(!app.dirty);
+
+        // A file that isn't there is said, and what is open stays.
+        app.open_file(&dir.join("missing.frx"));
+        h.frame(&mut app, vec![]);
+        assert!(app.status.contains("could not open"), "{}", app.status);
+        assert_eq!(app.doc, source.doc);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A click with `modifiers` held.

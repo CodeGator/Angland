@@ -4,19 +4,33 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Angland")
+        // Hidden until the splash screen, which has a window of its own, is over.
+        .with_visible(false)
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size([800.0, 500.0]);
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/angland.png"))
+    {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Angland")
-            // Hidden until the splash screen, which has a window of its own, is over.
-            .with_visible(false)
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([800.0, 500.0]),
+        viewport,
         ..Default::default()
     };
+    // A file the program was started with (double-clicking a `.frx`) is opened, if it can be.
+    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     eframe::run_native(
         "Angland",
         options,
-        Box::new(|cc| Ok(Box::new(angland_app::App::new(cc)))),
+        Box::new(move |cc| {
+            let mut app = angland_app::App::new(cc);
+            if let Some(file) = &file {
+                app.open_file(file);
+            }
+            Ok(Box::new(app))
+        }),
     )
 }
 

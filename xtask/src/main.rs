@@ -1,5 +1,6 @@
 //! The repository's helper commands, run as `cargo xtask <command>`.
 
+mod icon;
 mod version;
 mod web;
 
@@ -9,7 +10,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   cargo xtask version             print the version
   cargo xtask version set <v>     change it, in Cargo.toml and Cargo.lock
-  cargo xtask web                 build the browser version into dist/web";
+  cargo xtask web                 build the browser version into dist/web
+  cargo xtask icon                draw assets/angland.png and assets/angland.ico";
 
 fn main() -> ExitCode {
     let root = repository();
@@ -19,6 +21,7 @@ fn main() -> ExitCode {
         ["version"] => version::get(root).map(|v| println!("{v}")),
         ["version", "set", new] => version::set(root, new),
         ["web"] => web::build(root),
+        ["icon"] => icon::make(root),
         _ => Err(USAGE.into()),
     };
     match result {

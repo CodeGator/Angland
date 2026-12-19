@@ -51,6 +51,23 @@ impl Files {
         &self.tx
     }
 
+    /// Reads the file at `path` and reports it as if it had been picked in the open dialog (for a
+    /// file given on the command line, or double-clicked). Native only: a browser has no paths.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_path(&self, path: &std::path::Path) {
+        let event = match std::fs::read_to_string(path) {
+            Ok(text) => Event::Opened {
+                name: path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                path: Some(path.to_owned()),
+                text,
+            },
+            Err(e) => Event::Failed(format!("could not open {}: {e}", path.display())),
+        };
+        let _ = self.tx.send(event);
+    }
+
     /// The answers that have come in since the last call.
     pub(crate) fn poll(&self) -> Vec<Event> {
         self.rx.try_iter().collect()

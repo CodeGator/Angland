@@ -147,7 +147,11 @@ quotes; git has those.
 - `docs/roadmap.md` lists what to build next, in order (1, 2, 4 and 6 are done except as noted above;
   3 and 5 are partly done, 7 and 8 not started).
 - More widgets: tables, menus.
-- An icon, and an installer if it is ever distributed.
+- **Installer (not yet run in CI):** `installer/angland.wxs` + `tools/build-installer.ps1` make
+  `Angland-<v>-x64.msi` (WiX 5; per-machine, Start-menu shortcut, `.frx` opens in Angland through
+  `angland.exe "%1"`, `angland-cli.exe` beside it); the release workflow adds it to the draft and the
+  checksums. The upgrade GUID in the `.wxs` must never change. Icon: `cargo xtask icon` draws
+  `assets/angland.{png,ico}`. The MSI was built and its tables read here, never installed.
 
 ## Decisions to keep
 
