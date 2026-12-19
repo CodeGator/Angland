@@ -68,7 +68,7 @@ quotes; git has those.
   (always, never, or `When(Condition{binding, test, value})`). A condition that makes no sense
   (unknown binding, wrong test for the value, enum) counts as true and warns in generated code.
   Hidden: nothing drawn, no room (a grid cell is not kept); disabled: `add_enabled_ui(false)`;
-  Design draws both dimmed. Still to do: shortcuts and tab order.
+  Design draws both dimmed. Done in item 5 as well: shortcuts (below).
 - **Repeated rows (item 5, second part):** `Widget::Repeat { list, rows, spacing }` is a column that
   draws its children once per element of the program's own `Vec` (`list`, a path in the root type;
   needs a root type, else it warns and is left out with what is in it). Children bind to fields of the
@@ -80,6 +80,13 @@ quotes; git has those.
   The designer/runtime draw `rows` sample rows by cloning the children with bindings rewritten to
   `list[i].field`; only the first row can be selected, the rest are dimmed. Alignment memory (`aligned`,
   `along`) is keyed by node id, so rows share it. `samples/rows.frx` is compiled in parity.
+- **Shortcuts (item 5, last part):** a Button has `shortcut` (`Ctrl+S`, `F5`; `angland_model::parse_shortcut`,
+  Ctrl means egui's command key, so Cmd on a Mac). It raises the action like a click, only while the button
+  is drawn and enabled, and never on the designer's canvas (`Options::design`); in the Preview tab it can
+  clash with the designer's own Ctrl+S. A letter or digit needs Ctrl or Alt. Unusable shortcuts (unknown
+  key, no action, same as another) are ignored with a warning; the inspector says so as you type.
+  **Tab order is left as egui has it**: the order widgets are drawn, which is the design's order
+  (owner's choice; egui has no setting for it).
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

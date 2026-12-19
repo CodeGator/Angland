@@ -70,7 +70,23 @@ impl App {
                     match prop {
                         Prop::Text { label, value } => {
                             ui.label(label);
-                            ui.text_edit_singleline(value);
+                            if label == "Shortcut" {
+                                // Said as it is typed: a mistake is ignored when the program runs.
+                                ui.vertical(|ui| {
+                                    ui.text_edit_singleline(value)
+                                        .on_hover_text("Such as Ctrl+S or F5");
+                                    if !value.trim().is_empty()
+                                        && let Err(why) = angland_model::parse_shortcut(value)
+                                    {
+                                        ui.colored_label(
+                                            ui.visuals().warn_fg_color,
+                                            format!("Not used: {why}"),
+                                        );
+                                    }
+                                });
+                            } else {
+                                ui.text_edit_singleline(value);
+                            }
                         }
                         Prop::Flag { label, value } => {
                             ui.label(label);

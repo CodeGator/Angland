@@ -3,7 +3,7 @@
 What Angland could do next to be more useful in a Rust project, in the order to do it. It is a list
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
-references to them (in the handoff and in commits) still point at the right item. Items 1 and 2
+references to them (in the handoff and in commits) still point at the right item. Items 1, 2 and 5
 are done and gone.
 
 ## 3. Reusable components and several files
@@ -23,13 +23,6 @@ designer, which is far larger.
 
 *Missing:* tables (repeated rows from a `Vec` exist now, so a table is rows laid out in a grid with
 a header), and rich text beyond labels.
-
-## 5. Behaviour that depends on state
-
-*Missing:* tab order and keyboard shortcuts.
-
-Without these, generated code must be edited by hand, which Angland's "never edit the generated
-file" rule rules out. (Visible and enabled conditions and repeated rows are done.)
 
 ## 6. Live loading in generated code
 

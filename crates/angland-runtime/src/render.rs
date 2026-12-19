@@ -148,6 +148,34 @@ fn row_copy(n: &Node, i: usize) -> Node {
     copy
 }
 
+/// Whether the shortcut written as `text` was pressed this frame (and is used up, so that nothing
+/// else answers to it). One that can't be read is never pressed.
+fn shortcut_pressed(ui: &Ui, text: &str) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    let Ok(shortcut) = angland_model::parse_shortcut(text) else {
+        return false;
+    };
+    let Some(key) = egui::Key::ALL
+        .iter()
+        .find(|k| format!("{k:?}") == shortcut.key)
+    else {
+        return false;
+    };
+    let mut modifiers = egui::Modifiers::NONE;
+    if shortcut.command {
+        modifiers |= egui::Modifiers::COMMAND;
+    }
+    if shortcut.alt {
+        modifiers |= egui::Modifiers::ALT;
+    }
+    if shortcut.shift {
+        modifiers |= egui::Modifiers::SHIFT;
+    }
+    ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(modifiers, *key)))
+}
+
 /// A widget a condition can test: where its value is kept, what kind it is and what it starts as
 /// (a flag as 0 or 1).
 #[derive(Clone)]
@@ -549,9 +577,15 @@ fn leaf_body(
             }
             ui.label(rich).rect
         }
-        Widget::Button { text, action } => {
+        Widget::Button {
+            text,
+            action,
+            shortcut,
+        } => {
             let response = ui.button(text.as_str());
-            if response.clicked() && !action.is_empty() {
+            // Only the running program answers to keys; the designer's canvas is for editing.
+            let pressed = !options.design && ui.is_enabled() && shortcut_pressed(ui, shortcut);
+            if (response.clicked() || pressed) && !action.is_empty() {
                 state.fired.push(action.clone());
             }
             response.rect
@@ -1992,6 +2026,82 @@ mod tests {
                 "wrapped: {r:?}, one line is {one_line}"
             );
         }
+    }
+
+    /// Draws a button with `shortcut` raising `go`, and presses `key` with `modifiers`; says what
+    /// was raised.
+    fn pressing(
+        shortcut: &str,
+        modifiers: egui::Modifiers,
+        key: egui::Key,
+        options: Options,
+        enabled: bool,
+    ) -> Vec<String> {
+        let (mut doc, id) = one(Kind::Button, |_| {});
+        if let Widget::Button {
+            action,
+            shortcut: s,
+            ..
+        } = &mut doc.get_mut(id).unwrap().widget
+        {
+            *action = "go".into();
+            *s = shortcut.into();
+        }
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        for frame in 0..3 {
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 400.0))),
+                ..Default::default()
+            };
+            if frame == 2 {
+                input.events.push(egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                });
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.add_enabled_ui(enabled, |ui| show(ui, &doc, &mut state, options));
+            });
+            output.textures_delta.clear();
+        }
+        state.fired
+    }
+
+    #[test]
+    fn a_shortcut_raises_the_action_like_a_click_but_only_in_a_running_program() {
+        use egui::{Key, Modifiers};
+        let run = Options::default();
+        let go = vec!["go".to_owned()];
+        assert_eq!(
+            pressing("Ctrl+S", Modifiers::COMMAND, Key::S, run, true),
+            go
+        );
+        assert_eq!(pressing("f5", Modifiers::NONE, Key::F5, run, true), go);
+        assert_eq!(
+            pressing(
+                "Ctrl+Shift+4",
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::Num4,
+                run,
+                true
+            ),
+            go
+        );
+        // Another key, or no shortcut, or one that can't be read: nothing.
+        assert!(pressing("Ctrl+S", Modifiers::COMMAND, Key::D, run, true).is_empty());
+        assert!(pressing("", Modifiers::COMMAND, Key::S, run, true).is_empty());
+        assert!(pressing("S", Modifiers::NONE, Key::S, run, true).is_empty());
+        // Turned off, or in the designer's canvas: nothing.
+        assert!(pressing("Ctrl+S", Modifiers::COMMAND, Key::S, run, false).is_empty());
+        let design = Options {
+            design: true,
+            ..run
+        };
+        assert!(pressing("Ctrl+S", Modifiers::COMMAND, Key::S, design, true).is_empty());
     }
 
     #[test]

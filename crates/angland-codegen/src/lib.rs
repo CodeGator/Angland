@@ -522,6 +522,40 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_counts_as_a_click_and_a_wrong_one_is_told() {
+        let button = |action: &str, shortcut: &str| {
+            let mut doc = Document::new();
+            let mut b = doc.create(Kind::Button);
+            b.widget = Widget::Button {
+                text: "Save".into(),
+                action: action.into(),
+                shortcut: shortcut.into(),
+            };
+            let root = doc.root.id;
+            doc.insert(root, 0, b).unwrap();
+            generate(&doc, FONTS)
+        };
+        let g = button("save", "Ctrl+Shift+S");
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        assert!(g.code.contains(
+            "if response.clicked() || (ui.is_enabled() && ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)))) {"
+        ), "{}", g.code);
+        for (action, shortcut, why) in [
+            ("save", "Banana", "not a key"),
+            ("save", "S", "needs Ctrl or Alt"),
+            ("", "Ctrl+S", "raises no action"),
+        ] {
+            let g = button(action, shortcut);
+            assert!(
+                g.warnings.iter().any(|w| w.contains(why)),
+                "{shortcut}: {:?}",
+                g.warnings
+            );
+            assert!(!g.code.contains("consume_shortcut(&egui"), "{shortcut}");
+        }
+    }
+
+    #[test]
     fn the_file_says_it_was_generated_and_the_design_is_in_it() {
         let g = generate(&with(Kind::Button, |_| {}), FONTS);
         assert!(g.code.starts_with(MARK), "{}", &g.code[..60]);
@@ -587,6 +621,7 @@ mod tests {
             b.widget = Widget::Button {
                 text: "b".into(),
                 action: action.into(),
+                shortcut: String::new(),
             };
             doc.insert(root, i, b).unwrap();
         }

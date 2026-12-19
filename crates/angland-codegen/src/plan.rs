@@ -96,6 +96,8 @@ pub(crate) struct Plan {
     dead: HashSet<NodeId>,
     /// The actions that say which row they came from.
     row_actions: HashSet<String>,
+    /// The Rust for the keyboard shortcut of each button that has a usable one.
+    shortcuts: HashMap<NodeId, String>,
 }
 
 /// The range a slider or drag value runs over, never empty, whatever was typed.
@@ -223,6 +225,7 @@ impl Plan {
             rows: HashMap::new(),
             dead: HashSet::new(),
             row_actions: HashSet::new(),
+            shortcuts: HashMap::new(),
         };
 
         if !doc.root_type.trim().is_empty() {
@@ -468,6 +471,69 @@ impl Plan {
             }
         }
 
+        // Shortcuts.
+        let mut taken: HashMap<String, String> = HashMap::new();
+        for n in all {
+            let Widget::Button {
+                action, shortcut, ..
+            } = &n.widget
+            else {
+                continue;
+            };
+            if shortcut.trim().is_empty() {
+                continue;
+            }
+            let shortcut = match angland_model::parse_shortcut(shortcut) {
+                Ok(s) => s,
+                Err(why) => {
+                    self.warnings.push(format!(
+                        "The shortcut \"{shortcut}\" of the button \"{}\" is ignored: {why}.",
+                        n.name
+                    ));
+                    continue;
+                }
+            };
+            if !self.node_action.contains_key(&n.id) {
+                self.warnings.push(format!(
+                    "The button \"{}\" has the shortcut {} but raises no action ({}), so the shortcut does nothing.",
+                    n.name,
+                    shortcut.label(),
+                    if action.trim().is_empty() { "none is named" } else { "its name has no letters or digits" }
+                ));
+                continue;
+            }
+            if let Some(first) = taken.get(&shortcut.label()) {
+                self.warnings.push(format!(
+                    "The shortcut {} is also the shortcut of \"{first}\"; only the one drawn first answers to it.",
+                    shortcut.label()
+                ));
+            } else {
+                taken.insert(shortcut.label(), n.name.clone());
+            }
+            let mut modifiers: Vec<&str> = Vec::new();
+            if shortcut.command {
+                modifiers.push("egui::Modifiers::COMMAND");
+            }
+            if shortcut.alt {
+                modifiers.push("egui::Modifiers::ALT");
+            }
+            if shortcut.shift {
+                modifiers.push("egui::Modifiers::SHIFT");
+            }
+            let modifiers = if modifiers.is_empty() {
+                "egui::Modifiers::NONE".to_owned()
+            } else {
+                modifiers.join(" | ")
+            };
+            self.shortcuts.insert(
+                n.id,
+                format!(
+                    "egui::KeyboardShortcut::new({modifiers}, egui::Key::{})",
+                    shortcut.key
+                ),
+            );
+        }
+
         // Functions: one for each node, named after it.
         let mut functions = Unique::default();
         for n in all {
@@ -644,6 +710,11 @@ impl Plan {
         } else {
             variant.clone()
         })
+    }
+
+    /// The Rust for a button's keyboard shortcut, if it has a usable one.
+    pub(crate) fn shortcut(&self, id: NodeId) -> Option<&str> {
+        self.shortcuts.get(&id).map(String::as_str)
     }
 
     /// Whether a widget is inside repeated rows, so that its function is told which row.

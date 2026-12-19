@@ -440,7 +440,11 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
         Widget::Button { text, .. } => {
             out.line(&format!("let response = ui.button({});", lit(text)));
             if let Some(action) = plan.action(n.id) {
-                out.open("if response.clicked() {");
+                // A shortcut counts as a click, when the button is shown and not turned off.
+                let pressed = plan.shortcut(n.id).map_or(String::new(), |s| {
+                    format!(" || (ui.is_enabled() && ui.input_mut(|i| i.consume_shortcut(&{s})))")
+                });
+                out.open(&format!("if response.clicked(){pressed} {{"));
                 out.line(&format!("actions.push(Action::{action});"));
                 out.close("}");
             }

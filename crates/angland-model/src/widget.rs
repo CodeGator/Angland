@@ -417,6 +417,9 @@ pub enum Widget {
         text: String,
         /// The name of the action raised when the button is clicked.
         action: String,
+        /// A keyboard shortcut (`Ctrl+S`) that raises the action as a click does. Empty: none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        shortcut: String,
     },
     /// A text box.
     TextEdit {
@@ -776,6 +779,7 @@ impl Widget {
             Kind::Button => Widget::Button {
                 text: "Button".into(),
                 action: String::new(),
+                shortcut: String::new(),
             },
             Kind::TextEdit => Widget::TextEdit {
                 binding: String::new(),
@@ -1021,7 +1025,15 @@ impl Widget {
                 flag("Underline", &mut look.underline),
                 flag("Strikethrough", &mut look.strikethrough),
             ],
-            Widget::Button { text: t, action } => vec![text("Text", t), text("Action", action)],
+            Widget::Button {
+                text: t,
+                action,
+                shortcut,
+            } => vec![
+                text("Text", t),
+                text("Action", action),
+                text("Shortcut", shortcut),
+            ],
             Widget::TextEdit {
                 binding,
                 hint,

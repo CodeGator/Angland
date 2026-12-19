@@ -9,6 +9,7 @@ mod gate;
 mod history;
 mod layout;
 mod paths;
+mod shortcut;
 mod style;
 mod theme;
 mod widget;
@@ -19,6 +20,7 @@ pub use gate::{Condition, Gate, Test, ValueKind};
 pub use history::History;
 pub use layout::{Align, Content, Layout, Sides, Size};
 pub use paths::{is_binding_path, is_function_path, is_type_path, is_variant_name};
+pub use shortcut::{Shortcut, parse_shortcut};
 pub use style::{Border, Style};
 pub use theme::{
     BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,

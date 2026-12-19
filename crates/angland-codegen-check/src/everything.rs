@@ -189,6 +189,11 @@ pub fn everything() -> angland_model::Document {
         button.widget = Widget::Button {
             text: "Go".into(),
             action: action.into(),
+            shortcut: if i == 1 {
+                "Ctrl+Shift+F5".into()
+            } else {
+                String::new()
+            },
         };
         doc.insert(root, at + 4 + i, button).unwrap();
     }
