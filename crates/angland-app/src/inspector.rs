@@ -12,6 +12,10 @@ use crate::theme_ui::{base_colors, optional_color, optional_number};
 impl App {
     /// Edits the selected widget.
     pub(crate) fn inspector_ui(&mut self, ui: &mut Ui) {
+        if self.selection().len() > 1 {
+            self.multi_inspector_ui(ui);
+            return;
+        }
         let Some(id) = self.selected else {
             ui.weak("Select a widget on the canvas or in the list.");
             return;
@@ -394,6 +398,127 @@ impl App {
     }
 }
 
+impl App {
+    /// Several widgets are selected: what they share (size, margin, text and fill) is edited
+    /// here, and what is changed is set on all of them. The rest is for one widget at a time.
+    fn multi_inspector_ui(&mut self, ui: &mut Ui) {
+        let ids = self.selection();
+        let Some(primary) = self.selected.and_then(|id| self.doc.get(id)) else {
+            return;
+        };
+        let (was_layout, was_style) = (primary.layout, primary.style);
+        let (mut layout, mut style) = (was_layout, was_style);
+        let theme = self.doc.theme.clone();
+        let has_body = ids.iter().any(|id| {
+            self.doc
+                .get(*id)
+                .is_some_and(|n| n.widget.kind().has_body())
+        });
+
+        ui.strong(format!("{} widgets selected", ids.len()));
+        ui.weak("What you change below is set on all of them. It starts from the widget you picked last.");
+        ui.add_space(8.0);
+        ui.separator();
+        ui.strong("Layout");
+        ui.add_space(2.0);
+        Grid::new("multi-layout")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                size_row(ui, "Width", 0, &mut layout.width);
+                size_row(ui, "Height", 1, &mut layout.height);
+                sides_rows(ui, "Margin", &mut layout.margin);
+            });
+        ui.add_space(8.0);
+        ui.separator();
+        ui.strong("Style");
+        ui.add_space(2.0);
+        let (.., text, fill) = base_colors(theme.base);
+        Grid::new("multi-style")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                optional_color(ui, "Text color", &mut style.text_color, text);
+                optional_number(
+                    ui,
+                    "Text size",
+                    &mut style.text_size,
+                    theme.text.body,
+                    Theme::TEXT_RANGE.0..=Theme::TEXT_RANGE.1,
+                );
+                optional_number(
+                    ui,
+                    "Corners",
+                    &mut style.rounding,
+                    theme.rounding,
+                    0.0..=Style::ROUNDING_MAX,
+                );
+                if has_body {
+                    optional_color(ui, "Fill", &mut style.fill, fill);
+                }
+            });
+
+        apply_common(
+            &mut self.doc,
+            &ids,
+            (was_layout, was_style),
+            (layout, style),
+        );
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Duplicate").clicked() {
+                self.duplicate_selected();
+            }
+            if ui.button("Delete").clicked() {
+                self.delete_selected();
+            }
+            if ui.button("Select only the last").clicked() {
+                self.select_only(self.selected);
+            }
+        });
+        ui.weak("Drag one of them to move them all.");
+    }
+}
+
+/// Sets on every widget in `ids` what was changed between `was` and `now` (the shared settings:
+/// size, margin, text and fill), leaving the rest of each as it is.
+fn apply_common(
+    doc: &mut angland_model::Document,
+    ids: &[angland_model::NodeId],
+    was: (angland_model::Layout, Style),
+    now: (angland_model::Layout, Style),
+) {
+    let ((was_layout, was_style), (layout, style)) = (was, now);
+    for id in ids {
+        let Some(node) = doc.get_mut(*id) else {
+            continue;
+        };
+        if layout.width != was_layout.width {
+            node.layout.width = layout.width;
+        }
+        if layout.height != was_layout.height {
+            node.layout.height = layout.height;
+        }
+        if layout.margin != was_layout.margin {
+            node.layout.margin = layout.margin;
+        }
+        if style.text_color != was_style.text_color {
+            node.style.text_color = style.text_color;
+        }
+        if style.text_size != was_style.text_size {
+            node.style.text_size = style.text_size;
+        }
+        if style.rounding != was_style.rounding {
+            node.style.rounding = style.rounding;
+        }
+        if style.fill != was_style.fill && node.widget.kind().has_body() {
+            node.style.fill = style.fill;
+        }
+    }
+}
+
 /// A size: Natural, Fixed (with its number) or Fill.
 fn size_row(ui: &mut Ui, label: &str, id: u64, size: &mut Size) {
     ui.label(label);
@@ -541,4 +666,47 @@ fn first_test(kind: ValueKind) -> Test {
         .into_iter()
         .find(|t| t.applies_to(kind))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use angland_model::{Document, Kind, Rgb, Size, Style};
+
+    use super::*;
+
+    #[test]
+    fn only_what_was_changed_reaches_the_others_and_a_fill_only_a_widget_with_a_body() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut ids = Vec::new();
+        for (i, kind) in [Kind::Button, Kind::Label, Kind::TextEdit]
+            .into_iter()
+            .enumerate()
+        {
+            let mut node = doc.create(kind);
+            node.layout.height = Size::Fixed(10.0 * (i + 1) as f32);
+            ids.push(node.id);
+            doc.insert(root, i, node).unwrap();
+        }
+        let was = (doc.get(ids[0]).unwrap().layout, Style::default());
+        let mut layout = was.0;
+        layout.width = Size::Fixed(200.0);
+        let style = Style {
+            fill: Some(Rgb::new(1, 2, 3)),
+            text_size: Some(20.0),
+            ..Style::default()
+        };
+        apply_common(&mut doc, &ids, was, (layout, style));
+        for (i, id) in ids.iter().enumerate() {
+            let n = doc.get(*id).unwrap();
+            assert_eq!(n.layout.width, Size::Fixed(200.0));
+            // Their own heights were not touched.
+            assert_eq!(n.layout.height, Size::Fixed(10.0 * (i + 1) as f32));
+            assert_eq!(n.style.text_size, Some(20.0));
+        }
+        // A label has no body to fill.
+        assert_eq!(doc.get(ids[0]).unwrap().style.fill, Some(Rgb::new(1, 2, 3)));
+        assert_eq!(doc.get(ids[1]).unwrap().style.fill, None);
+        assert_eq!(doc.get(ids[2]).unwrap().style.fill, Some(Rgb::new(1, 2, 3)));
+    }
 }

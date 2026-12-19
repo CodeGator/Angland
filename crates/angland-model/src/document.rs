@@ -471,10 +471,23 @@ impl Document {
         if self.get(id).is_none() || self.get(new_parent).is_none() {
             return Err(Error::NoSuchNode);
         }
+        let (old_parent, old_index) = self.check_move(id, new_parent)?;
+        let index = if old_parent == new_parent && index > old_index {
+            index - 1
+        } else {
+            index
+        };
+        let node = self.remove(id).ok_or(Error::NoSuchNode)?;
+        self.insert(new_parent, index, node)
+    }
+
+    /// Whether `id` could be moved inside `new_parent`, and if so where it is now (its parent and
+    /// place). Checked before anything is taken out: a node that fails to go in would be lost.
+    fn check_move(&self, id: NodeId, new_parent: NodeId) -> Result<(NodeId, usize), Error> {
         if self.contains(id, new_parent) {
             return Err(Error::NotAllowed("a widget can't go inside itself"));
         }
-        let (old_parent, old_index) = self
+        let from = self
             .parent_of(id)
             .ok_or(Error::NotAllowed("the top layout can't be moved"))?;
         if !self
@@ -488,7 +501,6 @@ impl Document {
                 .get(id)
                 .is_some_and(|n| matches!(n.widget, Widget::Panel { .. }))
         {
-            // Checked before it is taken out: a node that fails to go in would be lost.
             return Err(Error::NotAllowed("a panel can only go in the top layout"));
         }
         if let Some(why) = self
@@ -497,13 +509,50 @@ impl Document {
         {
             return Err(Error::NotAllowed(why));
         }
-        let index = if old_parent == new_parent && index > old_index {
-            index - 1
-        } else {
-            index
-        };
-        let node = self.remove(id).ok_or(Error::NoSuchNode)?;
-        self.insert(new_parent, index, node)
+        Ok(from)
+    }
+
+    /// Whether `id` may be moved inside `new_parent`.
+    #[must_use]
+    pub fn can_move(&self, id: NodeId, new_parent: NodeId) -> bool {
+        self.check_move(id, new_parent).is_ok()
+    }
+
+    /// Moves several nodes together to `index` inside `new_parent`, keeping the order they have in
+    /// the document. `index` counts the new parent's children as they are before the move, as for
+    /// [`move_node`](Self::move_node). Either all move or none does.
+    ///
+    /// # Errors
+    /// If any of them could not be moved there (see `move_node`).
+    pub fn move_nodes(
+        &mut self,
+        ids: &[NodeId],
+        new_parent: NodeId,
+        index: usize,
+    ) -> Result<(), Error> {
+        let mut ordered = Vec::new();
+        self.walk(|n| {
+            if ids.contains(&n.id) {
+                ordered.push(n.id);
+            }
+        });
+        let mut before = 0;
+        for &id in &ordered {
+            let (parent, at) = self.check_move(id, new_parent)?;
+            if parent == new_parent && at < index {
+                before += 1;
+            }
+        }
+        // A node's place is only known once those before it have gone, so take them all out first.
+        let mut nodes = Vec::new();
+        for &id in &ordered {
+            nodes.push(self.remove(id).ok_or(Error::NoSuchNode)?);
+        }
+        let at = index.saturating_sub(before);
+        for (k, node) in nodes.into_iter().enumerate() {
+            self.insert(new_parent, at.saturating_add(k), node)?;
+        }
+        Ok(())
     }
 
     /// Moves a node `delta` places among its siblings (negative is earlier), stopping at the ends.
@@ -675,6 +724,45 @@ mod tests {
     #[test]
     fn rows_hold_neither_rows_nor_things_that_float() {
         let (mut doc, repeat, _, inside, _) = rows();
+    #[test]
+    fn several_nodes_move_together_in_document_order() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            let node = doc.create(Kind::Label);
+            ids.push(node.id);
+            doc.insert(root, i, node).unwrap();
+        }
+        let group = doc.create(Kind::Vertical);
+        let group_id = group.id;
+        doc.insert(root, 5, group).unwrap();
+        let order = |doc: &Document, parent| -> Vec<NodeId> {
+            doc.get(parent)
+                .unwrap()
+                .children
+                .iter()
+                .map(|c| c.id)
+                .collect()
+        };
+        // Given out of order, they arrive in the document's order, in the new place.
+        doc.move_nodes(&[ids[3], ids[1]], group_id, 0).unwrap();
+        assert_eq!(order(&doc, group_id), [ids[1], ids[3]]);
+        assert_eq!(order(&doc, root), [ids[0], ids[2], ids[4], group_id]);
+        // Within the same parent, "before the group" is still before it, as it was counted.
+        doc.move_nodes(&[ids[0], ids[2]], root, 3).unwrap();
+        assert_eq!(order(&doc, root), [ids[4], ids[0], ids[2], group_id]);
+        // One that can't go stops them all, and nothing is lost.
+        let panel = doc.create(Kind::Panel);
+        let panel_id = panel.id;
+        doc.insert(root, 0, panel).unwrap();
+        let before = doc.clone();
+        assert!(doc.move_nodes(&[ids[4], panel_id], group_id, 0).is_err());
+        assert!(doc.move_nodes(&[group_id], group_id, 0).is_err());
+        assert_eq!(doc, before);
+        assert!(doc.can_move(ids[4], group_id) && !doc.can_move(panel_id, group_id));
+    }
+
         let root = doc.root.id;
         for kind in [Kind::Repeat, Kind::Window, Kind::Modal] {
             let node = doc.create(kind);

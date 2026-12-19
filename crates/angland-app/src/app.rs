@@ -76,6 +76,8 @@ pub struct App {
     /// no text box has focus, so dragging a slider or typing a name is one step to undo.
     edit_base: Option<Document>,
     pub(crate) selected: Option<NodeId>,
+    /// The other selected widgets (see `selection.rs`).
+    pub(crate) more: Vec<NodeId>,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts.
@@ -137,6 +139,7 @@ impl App {
             history: History::new(),
             edit_base: None,
             selected: None,
+            more: Vec::new(),
             dock: crate::dock::default_layout(),
             splash: crate::splash::Splash::new(),
             hint: None,
@@ -144,10 +147,10 @@ impl App {
             palette_rects: Vec::new(),
             design: State::default(),
             preview: State::default(),
+            preview_settings: crate::preview::Settings::default(),
             files: Files::new(),
             code: None,
             file_name: None,
-            preview_settings: crate::preview::Settings::default(),
             #[cfg(not(target_arch = "wasm32"))]
             path: None,
             dirty: false,
@@ -171,7 +174,7 @@ impl App {
         self.doc = doc;
         self.history.clear();
         self.edit_base = None;
-        self.selected = None;
+        self.select_only(None);
         self.design = State::default();
         self.preview = State::default();
         self.dirty = false;
@@ -416,7 +419,7 @@ impl App {
             .unwrap_or_default();
         match self.doc.insert(parent, index, node) {
             Ok(()) => {
-                self.selected = Some(id);
+                self.select_only(Some(id));
                 self.status = format!("Added {name} to {place}.");
             }
             Err(e) => self.status = format!("Could not add {name}: {e}"),
@@ -429,10 +432,10 @@ impl App {
         let panel_ok = |is_panel: bool| !is_panel || parent == self.doc.root.id;
         match payload {
             Payload::New(kind) => panel_ok(is_panel(kind)),
-            Payload::Move(id) => {
-                !self.doc.contains(id, parent)
-                    && panel_ok(self.doc.get(id).is_some_and(|n| is_panel(n.widget.kind())))
-            }
+            Payload::Move(id) => self
+                .moved_with(id)
+                .iter()
+                .all(|moved| self.doc.can_move(*moved, parent)),
         }
     }
 
@@ -440,19 +443,38 @@ impl App {
     pub(crate) fn drop_payload(&mut self, payload: Payload, parent: NodeId, index: usize) {
         match payload {
             Payload::New(kind) => self.add_widget_at(kind, parent, index),
-            Payload::Move(id) => match self.doc.move_node(id, parent, index) {
-                Ok(()) => {
-                    self.selected = Some(id);
-                    let name = self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default();
-                    let place = self
-                        .doc
-                        .get(parent)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_default();
-                    self.status = format!("Moved {name} to {place}.");
+            Payload::Move(id) => {
+                let group = self.moved_with(id);
+                let result = if group.len() > 1 {
+                    self.doc.move_nodes(&group, parent, index)
+                } else {
+                    self.doc.move_node(id, parent, index)
+                };
+                match result {
+                    Ok(()) => {
+                        if group.len() > 1 {
+                            self.status = format!(
+                                "Moved {} widgets to {}.",
+                                group.len(),
+                                self.doc
+                                    .get(parent)
+                                    .map(|p| p.name.clone())
+                                    .unwrap_or_default()
+                            );
+                        } else {
+                            self.select_only(Some(id));
+                            let name = self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default();
+                            let place = self
+                                .doc
+                                .get(parent)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_default();
+                            self.status = format!("Moved {name} to {place}.");
+                        }
+                    }
+                    Err(e) => self.status = format!("Could not move it: {e}"),
                 }
-                Err(e) => self.status = format!("Could not move it: {e}"),
-            },
+            }
         }
     }
 
@@ -466,7 +488,10 @@ impl App {
         };
         let text = match *payload {
             Payload::New(kind) => kind.name().to_owned(),
-            Payload::Move(id) => self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default(),
+            Payload::Move(id) => match self.moved_with(id).len() {
+                1 => self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default(),
+                many => format!("{many} widgets"),
+            },
         };
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
@@ -484,16 +509,28 @@ impl App {
     }
 
     pub(crate) fn delete_selected(&mut self) {
-        if let Some(id) = self.selected
-            && self.doc.remove(id).is_some()
-        {
-            self.selected = None;
+        let top = self.doc.root.id;
+        let removed = self
+            .selection()
+            .into_iter()
+            .filter(|id| *id != top && self.doc.remove(*id).is_some())
+            .count();
+        if removed > 0 {
+            self.select_only(None);
+            if removed > 1 {
+                self.status = format!("Deleted {removed} widgets.");
+            }
         }
     }
 
     pub(crate) fn duplicate_selected(&mut self) {
-        if let Some(copy) = self.selected.and_then(|id| self.doc.duplicate(id)) {
-            self.selected = Some(copy);
+        let copies: Vec<NodeId> = self
+            .selection()
+            .into_iter()
+            .filter_map(|id| self.doc.duplicate(id))
+            .collect();
+        if !copies.is_empty() {
+            self.select_all_of(&copies);
         }
     }
 
@@ -528,6 +565,17 @@ impl App {
         }
     }
 
+    /// What a drag that starts on `id` carries: everything selected, if `id` is one of several
+    /// selected widgets, else only `id`.
+    pub(crate) fn moved_with(&self, id: NodeId) -> Vec<NodeId> {
+        let selection = self.selection();
+        if selection.len() > 1 && selection.contains(&id) {
+            selection
+        } else {
+            vec![id]
+        }
+    }
+
     /// Notices what the frame changed in the document, and files it in the history.
     fn track_changes(&mut self, ctx: &egui::Context) {
         if self.doc != self.baseline {
@@ -541,8 +589,8 @@ impl App {
         if !busy {
             self.flush_edit();
         }
-        if self.selected.is_some_and(|id| self.doc.get(id).is_none()) {
-            self.selected = None;
+        if self.selected.is_some() {
+            self.tidy_selection();
         }
     }
 
@@ -646,7 +694,7 @@ impl App {
                     ui.close();
                 }
                 ui.separator();
-                let has_selection = self.selected.is_some_and(|id| id != self.doc.root.id);
+                let has_selection = self.selection().iter().any(|id| *id != self.doc.root.id);
                 if ui
                     .add_enabled(has_selection, egui::Button::new("Duplicate"))
                     .clicked()
@@ -893,6 +941,104 @@ mod tests {
             ("right of last", 40.0),
         ] {
             let mut app = App::blank();
+    /// A click with `modifiers` held.
+    fn click_with(h: &mut Harness, app: &mut App, pos: Pos2, modifiers: Modifiers) {
+        h.move_to(app, pos);
+        h.frame(app, vec![Event::ModifiersChanged(modifiers)]);
+        for pressed in [true, false] {
+            h.frame(
+                app,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                }],
+            );
+        }
+        h.frame(app, vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    /// An app with a row (first) and three labels after it, drawn, and their ids.
+    fn app_with_labels() -> (
+        App,
+        angland_model::NodeId,
+        Vec<angland_model::NodeId>,
+        Harness,
+    ) {
+        let (mut app, row) = app_with_row();
+        let root = app.doc.root.id;
+        let mut labels = Vec::new();
+        for i in 0..3 {
+            let label = app.doc.create(Kind::Label);
+            labels.push(label.id);
+            app.doc.insert(root, 1 + i, label).unwrap();
+        }
+        app.baseline = app.doc.clone();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        (app, row, labels, h)
+    }
+
+    #[test]
+    fn ctrl_click_on_the_canvas_adds_to_the_selection_and_a_plain_click_replaces_it() {
+        let (mut app, _, labels, mut h) = app_with_labels();
+        let at = |app: &App, i: usize| app.design.rect_of(labels[i]).unwrap().center();
+        let first = at(&app, 0);
+        click_with(&mut h, &mut app, first, Modifiers::NONE);
+        assert_eq!(app.selection(), vec![labels[0]]);
+        let third = at(&app, 2);
+        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
+        assert_eq!(app.selection(), vec![labels[0], labels[2]]);
+        // Ctrl again takes it out, and a plain click goes back to one.
+        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
+        assert_eq!(app.selection(), vec![labels[0]]);
+        let (second, third) = (at(&app, 1), at(&app, 2));
+        click_with(&mut h, &mut app, second, Modifiers::COMMAND);
+        click_with(&mut h, &mut app, third, Modifiers::NONE);
+        assert_eq!(app.selection(), vec![labels[2]]);
+    }
+
+    #[test]
+    fn dragging_one_of_several_selected_widgets_moves_them_all() {
+        let (mut app, row, labels, mut h) = app_with_labels();
+        app.select_all_of(&[labels[0], labels[2]]);
+        h.frame(&mut app, vec![]);
+        let from = app.design.rect_of(labels[2]).unwrap().center();
+        let row_rect = app.design.rect_of(row).unwrap();
+        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
+        drag_from(&mut h, &mut app, from, to);
+        for moved in [labels[0], labels[2]] {
+            assert_eq!(
+                app.doc.parent_of(moved).map(|p| p.0),
+                Some(row),
+                "{}",
+                app.status
+            );
+        }
+        assert_eq!(
+            app.doc.parent_of(labels[1]).map(|p| p.0),
+            Some(app.doc.root.id),
+            "the one that wasn't selected stays"
+        );
+        assert_eq!(app.selection().len(), 2, "and they stay selected");
+    }
+
+    #[test]
+    fn dragging_a_widget_that_is_not_selected_moves_only_it() {
+        let (mut app, row, labels, mut h) = app_with_labels();
+        app.select_all_of(&[labels[0], labels[1]]);
+        h.frame(&mut app, vec![]);
+        let from = app.design.rect_of(labels[2]).unwrap().center();
+        let row_rect = app.design.rect_of(row).unwrap();
+        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
+        drag_from(&mut h, &mut app, from, to);
+        assert_eq!(app.doc.parent_of(labels[2]).map(|p| p.0), Some(row));
+        assert_ne!(app.doc.parent_of(labels[0]).map(|p| p.0), Some(row));
+        assert_eq!(app.selection(), vec![labels[2]]);
+    }
+
             app.load(Document::from_ron(text).unwrap());
             let mut h = Harness::new();
             h.frame(&mut app, vec![]);

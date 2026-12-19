@@ -37,7 +37,15 @@ impl App {
         if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            self.selected = self.design.node_at(pos);
+            let found = self.design.node_at(pos);
+            let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+            match found {
+                // Ctrl or Shift: add it to the selection, or take it out.
+                Some(id) if add => self.toggle_selected(id),
+                // On empty canvas it means nothing, and the selection stays.
+                None if add => {}
+                _ => self.select_only(found),
+            }
         }
 
         // Dragging a widget of the document moves it.
@@ -48,7 +56,10 @@ impl App {
             && let Some(id) = self.design.node_at(pos)
             && id != self.doc.root.id
         {
-            self.selected = Some(id);
+            // Dragging one of several selected widgets takes them all.
+            if !self.is_selected(id) {
+                self.select_only(Some(id));
+            }
             DragAndDrop::set_payload(ui.ctx(), Payload::Move(id));
         }
 
@@ -100,12 +111,15 @@ impl App {
                 StrokeKind::Outside,
             );
         }
-        if let Some(id) = self.selected
-            && let Some(rect) = self.design.rect_of(id)
-        {
+        for id in self.selection() {
+            let Some(rect) = self.design.rect_of(id) else {
+                continue;
+            };
             ui.painter()
                 .rect_stroke(rect, 2.0, Stroke::new(2.0, accent), StrokeKind::Outside);
-            if let Some(node) = self.doc.get(id) {
+            if self.selected == Some(id)
+                && let Some(node) = self.doc.get(id)
+            {
                 // The widget's name on a tab above its corner.
                 let painter = ui.painter();
                 let galley = painter.layout_no_wrap(

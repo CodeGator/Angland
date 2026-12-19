@@ -14,6 +14,7 @@ mod icons;
 mod inspector;
 mod palette;
 mod preview;
+mod selection;
 mod splash;
 mod theme_ui;
 mod tree;

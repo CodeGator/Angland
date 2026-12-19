@@ -31,6 +31,8 @@ impl App {
     pub(crate) fn tree_ui(&mut self, ui: &mut Ui) {
         let mut rows = Vec::new();
         collect(&self.doc.root, 0, &mut rows);
+        // The widgets in the order the list shows them, for a range.
+        let order: Vec<NodeId> = rows.iter().map(|r| r.id).collect();
         let accent = ui.visuals().selection.stroke.color;
         let mut dropped = None;
         let mut places: Vec<(NodeId, Rect)> = Vec::new();
@@ -39,7 +41,7 @@ impl App {
             for row in rows {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT * f32::from(row.depth));
-                    let selected = self.selected == Some(row.id);
+                    let selected = self.is_selected(row.id);
                     let response = ui.add_sized(
                         [ui.available_width(), 20.0],
                         Button::selectable(
@@ -50,7 +52,15 @@ impl App {
                     );
                     places.push((row.id, response.rect));
                     if response.clicked() {
-                        self.selected = Some(row.id);
+                        let (command, shift) =
+                            ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                        if shift {
+                            self.select_range(row.id, &order);
+                        } else if command {
+                            self.toggle_selected(row.id);
+                        } else {
+                            self.select_only(Some(row.id));
+                        }
                     }
                     let is_root = row.id == self.doc.root.id;
                     if response.drag_started() && !is_root {
