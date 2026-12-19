@@ -91,7 +91,8 @@ pub struct App {
     pub(crate) more: Vec<NodeId>,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
-    /// The splash screen shown when the program starts.
+    /// The splash screen shown when the program starts (in the browser; see `splash::run`).
+    #[cfg(target_arch = "wasm32")]
     splash: crate::splash::Splash,
     /// What a drag in progress knows about where it would land.
     pub(crate) drag: DragState,
@@ -152,6 +153,7 @@ impl App {
             selected: None,
             more: Vec::new(),
             dock: crate::dock::default_layout(),
+            #[cfg(target_arch = "wasm32")]
             splash: crate::splash::Splash::new(),
             drag: DragState::default(),
             design: State::default(),
@@ -887,11 +889,16 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // The program is not drawn until the splash screen is over.
-        let ctx = ui.ctx().clone();
-        if !self.splash.show(&ctx) {
-            self.show(ui);
+        // Natively the splash screen has been and gone before this window was made (`main`). In
+        // the browser it is drawn here, and the program is not drawn until it is over.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let ctx = ui.ctx().clone();
+            if self.splash.show(&ctx) {
+                return;
+            }
         }
+        self.show(ui);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

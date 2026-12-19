@@ -26,3 +26,5 @@ mod tree;
 mod zip;
 
 pub use app::App;
+#[cfg(not(target_arch = "wasm32"))]
+pub use splash::run as run_splash;

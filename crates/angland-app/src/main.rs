@@ -6,8 +6,6 @@
 fn main() -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Angland")
-        // Hidden until the splash screen, which has a window of its own, is over.
-        .with_visible(false)
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([800.0, 500.0]);
     if let Ok(icon) =
@@ -19,6 +17,9 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
+    // The splash screen is a program of its own, run to its end before the real window is made:
+    // eframe shows a window as soon as it has painted once, so a window made first would flash.
+    angland_app::run_splash()?;
     // A file the program was started with (double-clicking a `.frx`) is opened, if it can be.
     let file = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     eframe::run_native(

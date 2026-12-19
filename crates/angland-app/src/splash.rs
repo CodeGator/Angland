@@ -14,76 +14,80 @@ const FADE: f64 = 0.5;
 /// When the whole splash is over.
 const TOTAL: f64 = T_SNAP + 3.9 + FADE;
 
-/// The splash screen's state.
+/// The splash screen's state (in the browser; natively see [`run`]).
+#[cfg(target_arch = "wasm32")]
 #[derive(Debug, Default)]
 pub(crate) struct Splash {
     start: Option<f64>,
     done: bool,
 }
 
+/// Shows the splash screen in a small window of its own and returns when it is over.
+///
+/// It is a program of its own, run before the real window is made: eframe shows a window as soon
+/// as it has painted once, whatever it was built with, so hiding the real window behind a splash
+/// that is part of it always let it flash first.
+///
+/// # Errors
+///
+/// Fails if the window can't be made.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Angland")
+            .with_inner_size(vec2(640.0, 380.0))
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_taskbar(false)
+            .with_always_on_top(),
+        centered: true,
+        persist_window: false,
+        ..Default::default()
+    };
+    // Another name from the program's own: eframe keeps each name's saved window size and place,
+    // and the splash must not be given the program's.
+    eframe::run_native(
+        "Angland splash",
+        options,
+        Box::new(|_| Ok(Box::new(SplashApp { start: None }))),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct SplashApp {
+    start: Option<f64>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl eframe::App for SplashApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let t = now - *self.start.get_or_insert(now);
+        let skip = ctx.input(|i| {
+            i.pointer.any_click()
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        });
+        if skip || t >= TOTAL {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        let rect = ui.max_rect();
+        let mut painter = ui.painter_at(rect);
+        painter.set_opacity(1.0 - smooth((t - (TOTAL - FADE)) / FADE));
+        draw_scene(&painter, rect, t);
+        ctx.request_repaint();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 impl Splash {
     /// A splash that has not started yet; it starts at the first call to [`Splash::show`].
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    /// Shows the splash in a small window of its own, while the program's window is hidden, and
-    /// shows the program when it is over. Returns `true` while it is still showing.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn show(&mut self, ctx: &egui::Context) -> bool {
-        if self.done {
-            return false;
-        }
-        let now = ctx.input(|i| i.time);
-        let start = *self.start.get_or_insert(now);
-        let t = now - start;
-        // The program's window is kept hidden (eframe shows it after its first frame whatever it
-        // was built with).
-        ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            egui::ViewportCommand::Visible(false),
-        );
-        let size = vec2(640.0, 380.0);
-        let mut builder = egui::ViewportBuilder::default()
-            .with_title("Angland")
-            .with_inner_size(size)
-            .with_decorations(false)
-            .with_resizable(false)
-            .with_taskbar(false)
-            .with_always_on_top();
-        if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
-            builder = builder.with_position(((monitor - size) * 0.5).to_pos2());
-        }
-        let mut skip = false;
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("angland_splash"),
-            builder,
-            |ctx, _class| {
-                skip = ctx.input(|i| {
-                    i.pointer.any_click()
-                        || i.events
-                            .iter()
-                            .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
-                });
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let rect = ui.max_rect();
-                        let mut painter = ui.painter_at(rect);
-                        painter.set_opacity(1.0 - smooth((t - (TOTAL - FADE)) / FADE));
-                        draw_scene(&painter, rect, t);
-                    });
-            },
-        );
-        if skip || t >= TOTAL {
-            self.done = true;
-            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
-            ctx.request_repaint();
-            return false;
-        }
-        ctx.request_repaint();
-        true
     }
 
     /// In the browser there is no second window, so the splash is a card in the page's canvas,
