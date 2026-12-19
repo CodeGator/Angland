@@ -1,0 +1,179 @@
+Document(
+    version: 1,
+    root: Node(
+        id: 0,
+        name: "Root",
+        widget: Vertical(
+            spacing: 8.0,
+        ),
+        children: [
+            Node(
+                id: 1,
+                name: "Label 1",
+                widget: Label(
+                    text: "Settings",
+                ),
+            ),
+            Node(
+                id: 2,
+                name: "Separator 1",
+                widget: Separator(
+                    vertical: false,
+                ),
+            ),
+            Node(
+                id: 3,
+                name: "Grid 1",
+                widget: Grid(
+                    columns: 2,
+                    spacing: 8.0,
+                ),
+                children: [
+                    Node(
+                        id: 4,
+                        name: "Label 2",
+                        widget: Label(
+                            text: "Volume",
+                        ),
+                    ),
+                    Node(
+                        id: 5,
+                        name: "Slider 1",
+                        widget: Slider(
+                            binding: "volume",
+                            min: 0.0,
+                            max: 100.0,
+                            value: 50.0,
+                            vertical: false,
+                        ),
+                    ),
+                    Node(
+                        id: 6,
+                        name: "Label 3",
+                        widget: Label(
+                            text: "Retries",
+                        ),
+                    ),
+                    Node(
+                        id: 7,
+                        name: "Drag value 1",
+                        widget: DragValue(
+                            binding: "retries",
+                            min: 0.0,
+                            max: 10.0,
+                            value: 3.0,
+                            speed: 1.0,
+                        ),
+                    ),
+                    Node(
+                        id: 8,
+                        name: "Label 4",
+                        widget: Label(
+                            text: "Theme",
+                        ),
+                    ),
+                    Node(
+                        id: 9,
+                        name: "Combo box 1",
+                        widget: ComboBox(
+                            binding: "theme",
+                            options: [
+                                "System",
+                                "Light",
+                                "Dark",
+                            ],
+                            selected: 0,
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 10,
+                name: "Group 1",
+                widget: Group(
+                    spacing: 8.0,
+                ),
+                children: [
+                    Node(
+                        id: 11,
+                        name: "Radio group 1",
+                        widget: RadioGroup(
+                            binding: "quality",
+                            options: [
+                                "Low",
+                                "Medium",
+                                "High",
+                            ],
+                            selected: 0,
+                            horizontal: true,
+                        ),
+                    ),
+                    Node(
+                        id: 12,
+                        name: "Progress bar 1",
+                        widget: ProgressBar(
+                            binding: "volume_fraction",
+                            value: 0.5,
+                            show_percentage: true,
+                        ),
+                    ),
+                ],
+            ),
+            Node(
+                id: 13,
+                name: "Collapsing header 1",
+                widget: Collapsing(
+                    title: "More",
+                    open: false,
+                ),
+                children: [
+                    Node(
+                        id: 14,
+                        name: "Hyperlink 1",
+                        widget: Hyperlink(
+                            text: "egui on GitHub",
+                            url: "https://github.com/emilk/egui",
+                        ),
+                    ),
+                    Node(
+                        id: 15,
+                        name: "Spinner 1",
+                        widget: Spinner,
+                    ),
+                ],
+            ),
+            Node(
+                id: 16,
+                name: "Horizontal layout 1",
+                widget: Horizontal(
+                    spacing: 8.0,
+                ),
+                children: [
+                    Node(
+                        id: 17,
+                        name: "Button 1",
+                        widget: Button(
+                            text: "Apply",
+                            action: "apply",
+                        ),
+                    ),
+                    Node(
+                        id: 18,
+                        name: "Spacer 1",
+                        widget: Spacer(
+                            size: 16.0,
+                        ),
+                    ),
+                    Node(
+                        id: 19,
+                        name: "Button 2",
+                        widget: Button(
+                            text: "Close",
+                            action: "close",
+                        ),
+                    ),
+                ],
+            ),
+        ],
+    ),
+)

@@ -1,0 +1,229 @@
+//! The inspector: the selected widget's name and properties.
+
+use angland_model::{Align, Flow, Prop, Sides, Size, TextRole};
+use egui::{ComboBox, DragValue, Grid, Ui};
+
+use crate::app::App;
+
+impl App {
+    /// Edits the selected widget.
+    pub(crate) fn inspector_ui(&mut self, ui: &mut Ui) {
+        ui.heading("Properties");
+        ui.add_space(4.0);
+        let Some(id) = self.selected else {
+            ui.weak("Select a widget on the canvas or in the list.");
+            return;
+        };
+        let is_root = id == self.doc.root.id;
+        // What the parent does decides which layout settings mean anything.
+        let parent_flow = self
+            .doc
+            .parent_of(id)
+            .and_then(|(parent, _)| self.doc.get(parent))
+            .and_then(|p| p.widget.flow());
+        let theme_spacing = self.doc.theme.item_spacing;
+        let Some(node) = self.doc.get_mut(id) else {
+            return;
+        };
+
+        Grid::new("props")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Kind");
+                ui.label(node.widget.kind().name());
+                ui.end_row();
+
+                ui.label("Name");
+                ui.text_edit_singleline(&mut node.name);
+                ui.end_row();
+
+                for prop in node.widget.props_mut() {
+                    match prop {
+                        Prop::Text { label, value } => {
+                            ui.label(label);
+                            ui.text_edit_singleline(value);
+                        }
+                        Prop::Flag { label, value } => {
+                            ui.label(label);
+                            ui.checkbox(value, "");
+                        }
+                        Prop::Number {
+                            label,
+                            value,
+                            min,
+                            max,
+                            speed,
+                        } => {
+                            ui.label(label);
+                            ui.add(DragValue::new(value).range(min..=max).speed(speed));
+                        }
+                        Prop::Count {
+                            label,
+                            value,
+                            min,
+                            max,
+                        } => {
+                            ui.label(label);
+                            ui.add(DragValue::new(value).range(min..=max));
+                        }
+                        Prop::OptionalNumber {
+                            label,
+                            value,
+                            min,
+                            max,
+                            speed,
+                        } => {
+                            ui.label(label);
+                            ui.horizontal(|ui| {
+                                let mut own = value.is_some();
+                                let toggle = ui
+                                    .checkbox(&mut own, "")
+                                    .on_hover_text("Off: whatever the theme says");
+                                if toggle.changed() {
+                                    *value = own.then_some(theme_spacing);
+                                }
+                                match value {
+                                    Some(v) => {
+                                        ui.add(DragValue::new(v).range(min..=max).speed(speed));
+                                    }
+                                    None => {
+                                        ui.weak("from the theme");
+                                    }
+                                }
+                            });
+                        }
+                        Prop::Role { label, value } => {
+                            ui.label(label);
+                            ComboBox::from_id_salt(("role", id.0))
+                                .selected_text(value.name())
+                                .show_ui(ui, |ui| {
+                                    for role in TextRole::ALL {
+                                        ui.selectable_value(value, role, role.name());
+                                    }
+                                });
+                        }
+                        Prop::Lines { label, value } => {
+                            ui.label(label).on_hover_text("One item to a line");
+                            let mut text = value.join("\n");
+                            let edit = egui::TextEdit::multiline(&mut text).desired_rows(4);
+                            if ui.add(edit).changed() {
+                                *value = if text.is_empty() {
+                                    Vec::new()
+                                } else {
+                                    text.split('\n').map(str::to_owned).collect()
+                                };
+                            }
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.strong("Layout");
+        ui.add_space(2.0);
+        let is_layout = node.widget.is_container();
+        Grid::new("layout")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                size_row(ui, "Width", id.0, &mut node.layout.width);
+                size_row(ui, "Height", id.0, &mut node.layout.height);
+                // Across a vertical parent only: in a row or a grid there is nothing to align to.
+                if parent_flow == Some(Flow::Column) {
+                    ui.label("Align").on_hover_text(
+                        "Where it sits across its parent. It only shows when the parent is wider than it: give the parent a Fixed or Fill width.",
+                    );
+                    ComboBox::from_id_salt(("align", id.0))
+                        .selected_text(node.layout.align.name())
+                        .show_ui(ui, |ui| {
+                            for a in Align::ALL {
+                                ui.selectable_value(&mut node.layout.align, a, a.name());
+                            }
+                        });
+                    ui.end_row();
+                }
+                sides_rows(ui, "Margin", &mut node.layout.margin);
+                if is_layout {
+                    sides_rows(ui, "Padding", &mut node.layout.padding);
+                }
+            });
+        if parent_flow == Some(Flow::Grid) {
+            ui.weak("In a grid, Fill is the same as Natural.");
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(!is_root, egui::Button::new("Move up"))
+                .clicked()
+            {
+                self.shift_selected(-1);
+            }
+            if ui
+                .add_enabled(!is_root, egui::Button::new("Move down"))
+                .clicked()
+            {
+                self.shift_selected(1);
+            }
+            if ui
+                .add_enabled(!is_root, egui::Button::new("Duplicate"))
+                .clicked()
+            {
+                self.duplicate_selected();
+            }
+            if ui
+                .add_enabled(!is_root, egui::Button::new("Delete"))
+                .clicked()
+            {
+                self.delete_selected();
+            }
+        });
+    }
+}
+
+/// A size: Natural, Fixed (with its number) or Fill.
+fn size_row(ui: &mut Ui, label: &str, id: u64, size: &mut Size) {
+    ui.label(label);
+    ui.horizontal(|ui| {
+        ComboBox::from_id_salt((label, id))
+            .selected_text(size.name())
+            .width(80.0)
+            .show_ui(ui, |ui| {
+                for kind in [Size::Natural, Size::Fixed(0.0), Size::Fill] {
+                    let chosen = size.name() == kind.name();
+                    if ui.selectable_label(chosen, kind.name()).clicked() && !chosen {
+                        *size = size.with_kind_of(kind);
+                    }
+                }
+            });
+        if let Size::Fixed(value) = size {
+            ui.add(
+                DragValue::new(value)
+                    .range(1.0..=Size::MAX_FIXED)
+                    .speed(1.0)
+                    .suffix(" pt"),
+            );
+        }
+    });
+    ui.end_row();
+}
+
+/// A distance on each side: left, top, right, bottom.
+fn sides_rows(ui: &mut Ui, label: &str, sides: &mut Sides) {
+    let field = |ui: &mut Ui, name: &str, value: &mut f32| {
+        ui.label(egui::RichText::new(name).weak().small());
+        ui.add(DragValue::new(value).range(0.0..=Sides::MAX).speed(0.5));
+    };
+    ui.label(label);
+    ui.horizontal(|ui| {
+        field(ui, "L", &mut sides.left);
+        field(ui, "T", &mut sides.top);
+        field(ui, "R", &mut sides.right);
+        field(ui, "B", &mut sides.bottom);
+    });
+    ui.end_row();
+}

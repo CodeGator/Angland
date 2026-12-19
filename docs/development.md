@@ -1,0 +1,65 @@
+# Developing Angland
+
+## The shape of it
+
+```
+angland-model      Document { root: Node { id, name, widget, children } }, History<T>, RON
+      ^
+angland-runtime    show(ui, &Document, &mut State, Options) -> draws it; State remembers values,
+      ^            fired actions and where each widget was drawn; design::drop_spot works out
+      |            where a dropped widget would go
+angland-app        the editor: App holds the document, history, selection and mode
+```
+
+The model has no egui in it, so a code generator can read the same tree without drawing anything.
+The runtime is the only place that knows how a widget becomes egui calls: the canvas, the preview
+and a program loading a saved file all go through `show`.
+
+## Layout
+
+`Node::layout` (`angland-model/src/layout.rs`) holds how a node is sized and placed: `width` and
+`height` (`Size`), `align`, `margin` and `padding`. It is separate from the widget, so every kind
+has it. The runtime applies it in wrappers around each node (`render::node`): margin, then
+alignment, then size, then the widget or the layout itself. A file saves only the fields that differ
+from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and can't do.
+
+## How the designer works
+
+- **Canvas** (`canvas.rs`): `show` draws the document with `Options { design: true }`, which
+  outlines layouts and gives empty ones room. `State` records each widget's rectangle; a
+  transparent layer over it turns clicks into selection (`State::node_at`, the smallest rectangle
+  under the pointer) and a palette drag into a drop (`design::drop_spot`: the innermost layout under
+  the pointer, and the position among its children along its direction).
+- **Preview**: the same `show` without `design`, with a `State` of its own, so values typed in
+  preview don't touch the design. A clicked button's `action` lands in `State::fired`.
+- **Properties** (`Widget::props_mut`): each widget lists its editable properties as `Prop`s, and
+  the inspector draws them; a new widget needs no inspector code, only its `props_mut` arm.
+- **Undo** (`app.rs`): every frame compares the document with the last frame's. A change starts an
+  edit (its "before" is kept); the edit joins the history when the pointer is up and no text box
+  has focus. Undo and redo swap whole snapshots.
+- **Files** (`files.rs`): `rfd` async dialogs, run on a thread natively and as a task in the
+  browser; answers come back through a channel polled once a frame.
+
+## Adding a widget
+
+1. `Kind` and `Widget` in `crates/angland-model/src/widget.rs`: the variant, `Kind::ALL`, `name`,
+   `category` (layouts are the containers), `Widget::new`, `kind`, `props_mut`, `binding` if it
+   keeps a value, and `flow` if it is a layout (row, column or grid: it decides how drops work).
+2. How it is drawn: `crates/angland-runtime/src/render.rs` (`leaf` or `container`). Drops into a
+   new kind of flow need a rule in `design.rs` (`drop_spot` and `spot_for`).
+3. A test (the model's file round trip is the pattern), and a line in the sample if it's worth it.
+
+## Checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check --target wasm32-unknown-unknown -p angland-app
+```
+
+## Browser build
+
+`cargo xtask web` builds `angland-app` for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies
+`crates/angland-app/web/index.html` next to the output in `dist/web`. The `wasm-bindgen` command
+must be the same version as the library in `Cargo.lock`.

@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/angland-model",
+    "crates/angland-runtime",
+    "crates/angland-app",
+    "xtask",
+]
+default-members = [
+    "crates/angland-model",
+    "crates/angland-runtime",
+    "crates/angland-app",
+]
+
+[workspace.package]
+# The one place the version lives. Change it with `cargo xtask version set X.Y.Z`.
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.100"
+
+[workspace.dependencies]
+angland-model = { path = "crates/angland-model" }
+angland-runtime = { path = "crates/angland-runtime" }
+serde = { version = "1", features = ["derive"] }
+ron = "0.11"
+thiserror = "2"
+base64 = "0.22"
+egui = "0.36"
+eframe = "0.36"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+assigning_clones = "warn"
+cast_lossless = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

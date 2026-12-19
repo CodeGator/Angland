@@ -1,0 +1,49 @@
+# Angland
+
+A visual designer for [egui](https://github.com/emilk/egui) user interfaces, written in Rust and
+in egui. It runs as a desktop program and in a web browser.
+
+Drag widgets from the palette onto the canvas, arrange them in vertical and horizontal layouts,
+set their properties, try the result in Preview, and save it as a `.ron` file. A program can load
+that file at run time with the `angland-runtime` crate. Generating Rust code from a design is
+planned.
+
+**Status:** version 0.1.0, under construction and unreleased. See [HANDOFF.md](HANDOFF.md).
+
+## Building
+
+You need Rust (the version pinned in `.github/workflows/check.yml`).
+
+```sh
+cargo run -p angland-app            # the designer, in a window
+cargo test --workspace
+```
+
+For the browser:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>
+cargo xtask web                     # writes dist/web; serve that folder over HTTP
+```
+
+`samples/sign-in.ron` is a small design to open.
+
+## Layout of the repository
+
+| Crate | What it is |
+|---|---|
+| `angland-model` | The document: widget tree, editing operations, undo history, RON files. No egui. |
+| `angland-runtime` | Draws a document with egui; also finds where a dropped widget would go. |
+| `angland-app` | The designer itself (`angland` program, and the web entry point). |
+| `xtask` | `cargo xtask version`, `cargo xtask web`. |
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+## Fonts
+
+Inter and JetBrains Mono (both SIL Open Font License 1.1) are built in; see
+`crates/angland-runtime/fonts/`. Fonts you import are stored inside your design file, so check
+that their licences allow that.

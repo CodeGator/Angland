@@ -1,0 +1,16 @@
+[package]
+name = "angland-runtime"
+description = "Draws an Angland document with egui, and reports what the user does with it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+angland-model.workspace = true
+egui.workspace = true
+# Reads the fonts a document carries, to refuse one egui could not use. The same version egui uses.
+skrifa = "0.44"

@@ -1,0 +1,14 @@
+//! Draws an Angland [`Document`](angland_model::Document) with egui.
+//!
+//! This is the one place that knows how each widget becomes egui calls. The designer's canvas and
+//! a program that loads a saved file both use [`show`]. The designer also asks the [`State`] where
+//! each widget ended up, to select it and to find where a dropped widget would go ([`design`]).
+
+pub mod design;
+mod render;
+mod state;
+mod theme;
+
+pub use render::{Options, show};
+pub use state::{State, Values};
+pub use theme::{bundled_fonts, check_font, family_name, style_of};

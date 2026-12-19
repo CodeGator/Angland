@@ -1,0 +1,596 @@
+//! The document: a tree of nodes, the operations that edit it and the file format.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::layout::{Layout, Size};
+use crate::theme::Theme;
+use crate::widget::{Kind, Widget};
+
+/// The version written to files. A file with a newer one is refused rather than half-read.
+pub const FORMAT_VERSION: u32 = 1;
+
+/// Identifies a node for as long as the document lives. Ids are never reused within a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NodeId(pub u64);
+
+/// What can go wrong reading, writing or editing a document.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The text is not a valid document.
+    #[error("not a valid Angland file: {0}")]
+    Parse(#[from] ron::error::SpannedError),
+    /// The document could not be turned into text.
+    #[error("could not write the file: {0}")]
+    Write(#[from] ron::Error),
+    /// The file was made by a newer Angland.
+    #[error("the file is version {0}, newer than this Angland understands ({FORMAT_VERSION})")]
+    Version(u32),
+    /// The file parsed but does not make sense.
+    #[error("the file is damaged: {0}")]
+    Invalid(String),
+    /// An edit named a node that is not there.
+    #[error("there is no such widget")]
+    NoSuchNode,
+    /// An edit asked for something the tree does not allow.
+    #[error("{0}")]
+    NotAllowed(&'static str),
+}
+
+/// One widget in the tree, with its children.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    /// Identifies the node.
+    pub id: NodeId,
+    /// The name the designer shows, and the code generator will use.
+    pub name: String,
+    /// What the node is.
+    pub widget: Widget,
+    /// How it is sized and placed in its parent.
+    #[serde(default, skip_serializing_if = "Layout::is_default")]
+    pub layout: Layout,
+    /// The nodes inside this one. Only containers have any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    fn find(&self, id: NodeId) -> Option<&Node> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.children.iter().find_map(|c| c.find(id))
+    }
+
+    fn find_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.children.iter_mut().find_map(|c| c.find_mut(id))
+    }
+
+    fn clamp_layouts(&mut self) {
+        self.layout.clamp();
+        for c in &mut self.children {
+            c.clamp_layouts();
+        }
+    }
+
+    fn walk<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
+        f(self);
+        for c in &self.children {
+            c.walk(f);
+        }
+    }
+}
+
+/// A whole designed UI.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    version: u32,
+    /// What the document looks like.
+    #[serde(default, skip_serializing_if = "Theme::is_default")]
+    pub theme: Theme,
+    /// The top of the tree; always a container.
+    pub root: Node,
+    #[serde(skip)]
+    next_id: u64,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Document {
+    /// An empty document: just a vertical layout.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            version: FORMAT_VERSION,
+            theme: Theme::default(),
+            root: Node {
+                id: NodeId(0),
+                name: "Root".into(),
+                widget: Widget::new(Kind::Vertical),
+                // The top layout fills the window, so that what is aligned in it has a middle.
+                layout: Layout {
+                    width: Size::Fill,
+                    ..Layout::default()
+                },
+                children: Vec::new(),
+            },
+            next_id: 1,
+        }
+    }
+
+    /// A new node of `kind`, not yet in the tree, with an id of its own.
+    pub fn create(&mut self, kind: Kind) -> Node {
+        Node {
+            id: self.fresh_id(),
+            name: self.unique_name(kind),
+            widget: Widget::new(kind),
+            layout: Layout::starting(kind),
+            children: Vec::new(),
+        }
+    }
+
+    /// A name for a new widget of `kind` that no node has yet: "Button 1", "Button 2" and so on.
+    #[must_use]
+    pub fn unique_name(&self, kind: Kind) -> String {
+        let mut taken = HashSet::new();
+        self.walk(|n| {
+            taken.insert(n.name.as_str());
+        });
+        let mut number = 1;
+        loop {
+            let name = format!("{} {number}", kind.name());
+            if !taken.contains(name.as_str()) {
+                return name;
+            }
+            number += 1;
+        }
+    }
+
+    fn fresh_id(&mut self) -> NodeId {
+        let id = NodeId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// The node with this id.
+    #[must_use]
+    pub fn get(&self, id: NodeId) -> Option<&Node> {
+        self.root.find(id)
+    }
+
+    /// The node with this id, for editing its name or widget. Don't change `children` directly:
+    /// use [`Document::insert`] and the other operations, which keep the tree valid.
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.root.find_mut(id)
+    }
+
+    /// The parent of a node and the node's position among its siblings. The root has none.
+    #[must_use]
+    pub fn parent_of(&self, id: NodeId) -> Option<(NodeId, usize)> {
+        let mut found = None;
+        self.root.walk(&mut |n| {
+            if let Some(i) = n.children.iter().position(|c| c.id == id) {
+                found = Some((n.id, i));
+            }
+        });
+        found
+    }
+
+    /// Calls `f` on every node, parents before children.
+    pub fn walk<'a>(&'a self, mut f: impl FnMut(&'a Node)) {
+        self.root.walk(&mut f);
+    }
+
+    /// Whether `ancestor` is `id` or contains it.
+    #[must_use]
+    pub fn contains(&self, ancestor: NodeId, id: NodeId) -> bool {
+        self.get(ancestor).is_some_and(|a| a.find(id).is_some())
+    }
+
+    /// Puts `node` inside `parent` at `index` (past the end means last).
+    ///
+    /// # Errors
+    /// If `parent` is missing or is not a container, or an id in `node` is already used.
+    pub fn insert(&mut self, parent: NodeId, index: usize, node: Node) -> Result<(), Error> {
+        let mut used = HashSet::new();
+        self.walk(|n| {
+            used.insert(n.id);
+        });
+        let mut clash = false;
+        node.walk(&mut |n| clash |= used.contains(&n.id));
+        if clash {
+            return Err(Error::NotAllowed("that widget's id is already in use"));
+        }
+        let p = self.get_mut(parent).ok_or(Error::NoSuchNode)?;
+        if !p.widget.is_container() {
+            return Err(Error::NotAllowed("only layouts can hold widgets"));
+        }
+        let index = index.min(p.children.len());
+        p.children.insert(index, node);
+        Ok(())
+    }
+
+    /// Takes a node out of the tree and returns it, with everything inside it. The root stays.
+    pub fn remove(&mut self, id: NodeId) -> Option<Node> {
+        let (parent, index) = self.parent_of(id)?;
+        let p = self.get_mut(parent)?;
+        Some(p.children.remove(index))
+    }
+
+    /// Moves a node to `index` inside `new_parent`. `index` counts the new parent's children as
+    /// they are before the move, so "drop before the third child" is always `2`.
+    ///
+    /// # Errors
+    /// If either node is missing, the target is not a container, or the node would end up inside
+    /// itself.
+    pub fn move_node(&mut self, id: NodeId, new_parent: NodeId, index: usize) -> Result<(), Error> {
+        if self.get(id).is_none() || self.get(new_parent).is_none() {
+            return Err(Error::NoSuchNode);
+        }
+        if self.contains(id, new_parent) {
+            return Err(Error::NotAllowed("a widget can't go inside itself"));
+        }
+        let (old_parent, old_index) = self
+            .parent_of(id)
+            .ok_or(Error::NotAllowed("the top layout can't be moved"))?;
+        if !self
+            .get(new_parent)
+            .is_some_and(|p| p.widget.is_container())
+        {
+            return Err(Error::NotAllowed("only layouts can hold widgets"));
+        }
+        let index = if old_parent == new_parent && index > old_index {
+            index - 1
+        } else {
+            index
+        };
+        let node = self.remove(id).ok_or(Error::NoSuchNode)?;
+        self.insert(new_parent, index, node)
+    }
+
+    /// Moves a node `delta` places among its siblings (negative is earlier), stopping at the ends.
+    /// Returns whether it moved.
+    pub fn shift(&mut self, id: NodeId, delta: isize) -> bool {
+        let Some((parent, index)) = self.parent_of(id) else {
+            return false;
+        };
+        let Some(p) = self.get_mut(parent) else {
+            return false;
+        };
+        let target = index
+            .saturating_add_signed(delta)
+            .min(p.children.len().saturating_sub(1));
+        if target == index {
+            return false;
+        }
+        let node = p.children.remove(index);
+        p.children.insert(target, node);
+        true
+    }
+
+    /// Copies a node, and everything inside it, to just after the original. The copies get new ids.
+    /// Returns the copy's id.
+    pub fn duplicate(&mut self, id: NodeId) -> Option<NodeId> {
+        let (parent, index) = self.parent_of(id)?;
+        let mut copy = self.get(id)?.clone();
+        self.renumber(&mut copy);
+        let new_id = copy.id;
+        self.insert(parent, index + 1, copy).ok()?;
+        Some(new_id)
+    }
+
+    fn renumber(&mut self, node: &mut Node) {
+        node.id = self.fresh_id();
+        for c in &mut node.children {
+            self.renumber(c);
+        }
+    }
+
+    /// Writes the document as RON text.
+    ///
+    /// # Errors
+    /// If serializing fails, which a valid document does not do.
+    pub fn to_ron(&self) -> Result<String, Error> {
+        let config = ron::ser::PrettyConfig::new()
+            .indentor("    ".to_owned())
+            .struct_names(true);
+        Ok(ron::ser::to_string_pretty(self, config)?)
+    }
+
+    /// Reads a document from RON text, checking it makes sense.
+    ///
+    /// # Errors
+    /// If the text is not RON of this shape, is from a newer Angland, or breaks the tree's rules
+    /// (repeated ids, children inside something that is not a layout).
+    pub fn from_ron(text: &str) -> Result<Self, Error> {
+        // `implicit_some` lets a number stand where an optional one is expected, so files from
+        // before a number became optional (a layout's spacing) still load.
+        let mut doc: Document = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(text)?;
+        if doc.version > FORMAT_VERSION {
+            return Err(Error::Version(doc.version));
+        }
+        doc.version = FORMAT_VERSION;
+        if !doc.root.widget.is_container() {
+            return Err(Error::Invalid("the top widget is not a layout".into()));
+        }
+        let mut seen = HashSet::new();
+        let mut problem = None;
+        let mut max = 0;
+        doc.theme.clamp();
+        doc.root.clamp_layouts();
+        doc.walk(|n| {
+            if !seen.insert(n.id) {
+                problem = Some(format!("the id {} is used twice", n.id.0));
+            }
+            if !n.widget.is_container() && !n.children.is_empty() {
+                problem = Some(format!(
+                    "\"{}\" is not a layout but has widgets inside",
+                    n.name
+                ));
+            }
+            max = max.max(n.id.0);
+        });
+        if let Some(p) = problem {
+            return Err(Error::Invalid(p));
+        }
+        doc.next_id = max + 1;
+        Ok(doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A document with a Label and a Horizontal layout holding a Button, under the root.
+    fn sample() -> (Document, NodeId, NodeId, NodeId) {
+        let mut doc = Document::new();
+        let label = doc.create(Kind::Label);
+        let row = doc.create(Kind::Horizontal);
+        let button = doc.create(Kind::Button);
+        let (l, r, b) = (label.id, row.id, button.id);
+        doc.insert(doc.root.id, 0, label).unwrap();
+        doc.insert(doc.root.id, 1, row).unwrap();
+        doc.insert(r, 0, button).unwrap();
+        (doc, l, r, b)
+    }
+
+    #[test]
+    fn every_kind_survives_a_round_trip() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        for kind in Kind::ALL {
+            let node = doc.create(kind);
+            let id = node.id;
+            doc.insert(root, usize::MAX, node).unwrap();
+            if kind.is_container() {
+                let inner = doc.create(Kind::Label);
+                doc.insert(id, 0, inner).unwrap();
+            }
+        }
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(doc.root, back.root);
+    }
+
+    #[test]
+    fn layouts_are_saved_only_when_they_differ() {
+        use crate::layout::Align;
+        let (mut doc, label, ..) = sample();
+        let plain = doc.to_ron().unwrap();
+        // Only the root has one: a starting layout is left out.
+        assert_eq!(plain.matches("layout:").count(), 1, "{plain}");
+
+        let node = doc.get_mut(label).unwrap();
+        node.layout.width = Size::Fixed(120.0);
+        node.layout.align = Align::Center;
+        node.layout.margin.left = 6.0;
+        let text = doc.to_ron().unwrap();
+        assert_eq!(text.matches("layout:").count(), 2);
+        let back = Document::from_ron(&text).unwrap();
+        assert_eq!(
+            back.get(label).unwrap().layout,
+            doc.get(label).unwrap().layout
+        );
+    }
+
+    #[test]
+    fn a_file_with_wild_layout_numbers_loads_tamed() {
+        use crate::layout::Size;
+        let (mut doc, label, ..) = sample();
+        doc.get_mut(label).unwrap().layout.width = Size::Fixed(1.0e12);
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(
+            back.get(label).unwrap().layout.width,
+            Size::Fixed(Size::MAX_FIXED)
+        );
+    }
+
+    #[test]
+    fn the_theme_is_saved_only_when_it_differs() {
+        use crate::theme::{Base, Rgb};
+        let (mut doc, ..) = sample();
+        assert!(
+            !doc.to_ron().unwrap().contains("theme"),
+            "the starting theme is left out"
+        );
+
+        doc.theme.base = Base::Light;
+        doc.theme.accent = Rgb::new(255, 0, 128);
+        doc.theme.background = Some(Rgb::new(250, 250, 240));
+        doc.theme.rounding = 2.0;
+        let name = doc
+            .theme
+            .add_font("My font", vec![0, 1, 2, 250, 251].into());
+        doc.theme.text_font = name;
+        let text = doc.to_ron().unwrap();
+        assert!(
+            text.contains("#ff0080"),
+            "colors are written as hex:
+{text}"
+        );
+        let back = Document::from_ron(&text).unwrap();
+        assert_eq!(back.theme, doc.theme);
+        assert_eq!(&*back.theme.fonts[0].data, &[0, 1, 2, 250, 251]);
+    }
+
+    #[test]
+    fn a_theme_with_wild_numbers_loads_tamed() {
+        let (mut doc, ..) = sample();
+        doc.theme.text.body = 1.0e9;
+        doc.theme.rounding = -1.0;
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(back.theme.text.body, crate::theme::Theme::TEXT_RANGE.1);
+        assert_eq!(back.theme.rounding, 0.0);
+    }
+
+    #[test]
+    fn a_file_from_before_spacing_was_optional_still_loads() {
+        let (doc, _, row, _) = sample();
+        let text = doc.to_ron().unwrap();
+        // The old format wrote the number bare.
+        let old = text.replace("spacing: None", "spacing: 8.0");
+        assert_ne!(
+            old, text,
+            "there was a spacing to change:
+{text}"
+        );
+        let back = Document::from_ron(&old).unwrap();
+        match back.get(row).unwrap().widget {
+            crate::Widget::Horizontal { spacing } => assert_eq!(spacing, Some(8.0)),
+            _ => panic!("not a row"),
+        }
+    }
+
+    #[test]
+    fn new_widgets_get_names_not_yet_used() {
+        let mut doc = Document::new();
+        let a = doc.create(Kind::Button);
+        assert_eq!(a.name, "Button 1");
+        doc.insert(doc.root.id, 0, a).unwrap();
+        assert_eq!(doc.create(Kind::Button).name, "Button 2");
+        assert_eq!(doc.create(Kind::Label).name, "Label 1");
+    }
+
+    #[test]
+    fn round_trips_through_ron() {
+        let (doc, ..) = sample();
+        let text = doc.to_ron().unwrap();
+        let back = Document::from_ron(&text).unwrap();
+        assert_eq!(doc.root, back.root);
+    }
+
+    #[test]
+    fn new_ids_after_loading_do_not_clash() {
+        let (doc, ..) = sample();
+        let mut back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        let n = back.create(Kind::Label);
+        assert!(back.get(n.id).is_none());
+    }
+
+    #[test]
+    fn leaves_cannot_hold_children() {
+        let (mut doc, label, ..) = sample();
+        let extra = doc.create(Kind::Label);
+        assert!(doc.insert(label, 0, extra).is_err());
+    }
+
+    #[test]
+    fn insert_refuses_an_id_already_in_the_tree() {
+        let (mut doc, label, ..) = sample();
+        let clone = doc.get(label).unwrap().clone();
+        assert!(doc.insert(doc.root.id, 0, clone).is_err());
+    }
+
+    #[test]
+    fn move_reorders_within_a_parent() {
+        let (mut doc, label, row, _) = sample();
+        // Dropping the label "after the row" is index 2 before the move.
+        doc.move_node(label, doc.root.id, 2).unwrap();
+        let ids: Vec<_> = doc.root.children.iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec![row, label]);
+    }
+
+    #[test]
+    fn move_into_itself_is_refused() {
+        let (mut doc, _, row, button) = sample();
+        assert!(doc.move_node(row, row, 0).is_err());
+        assert!(doc.move_node(row, button, 0).is_err());
+        assert_eq!(doc.parent_of(row).map(|p| p.0), Some(doc.root.id));
+    }
+
+    #[test]
+    fn move_into_another_layout() {
+        let (mut doc, label, row, button) = sample();
+        doc.move_node(label, row, 0).unwrap();
+        let kids: Vec<_> = doc
+            .get(row)
+            .unwrap()
+            .children
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(kids, vec![label, button]);
+    }
+
+    #[test]
+    fn the_root_cannot_move_or_go() {
+        let (mut doc, _, row, _) = sample();
+        assert!(doc.move_node(doc.root.id, row, 0).is_err());
+        assert!(doc.remove(doc.root.id).is_none());
+    }
+
+    #[test]
+    fn shift_stops_at_the_ends() {
+        let (mut doc, label, row, _) = sample();
+        assert!(!doc.shift(label, -1));
+        assert!(doc.shift(label, 1));
+        assert_eq!(doc.root.children[0].id, row);
+        assert!(!doc.shift(label, 1));
+    }
+
+    #[test]
+    fn duplicate_gives_the_copy_new_ids() {
+        let (mut doc, _, row, button) = sample();
+        let copy = doc.duplicate(row).unwrap();
+        assert_ne!(copy, row);
+        assert_eq!(doc.root.children[2].id, copy);
+        let copied_button = doc.get(copy).unwrap().children[0].id;
+        assert_ne!(copied_button, button);
+        let mut ids = HashSet::new();
+        doc.walk(|n| assert!(ids.insert(n.id), "id used twice"));
+    }
+
+    #[test]
+    fn damaged_files_are_refused() {
+        assert!(matches!(
+            Document::from_ron("nonsense"),
+            Err(Error::Parse(_))
+        ));
+        let (doc, ..) = sample();
+        let text = doc.to_ron().unwrap().replace("version: 1", "version: 99");
+        assert!(matches!(Document::from_ron(&text), Err(Error::Version(99))));
+    }
+
+    #[test]
+    fn a_repeated_id_is_refused() {
+        let (doc, label, ..) = sample();
+        let text = doc.to_ron().unwrap();
+        // Give the Button the Label's id.
+        let broken = text.replace("id: 3", &format!("id: {}", label.0));
+        assert!(matches!(
+            Document::from_ron(&broken),
+            Err(Error::Invalid(_))
+        ));
+    }
+}

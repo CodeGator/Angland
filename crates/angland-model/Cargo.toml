@@ -1,0 +1,16 @@
+[package]
+name = "angland-model"
+description = "Angland's document model: the widget tree, its editing operations and the .ron file format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+ron.workspace = true
+thiserror.workspace = true
+base64.workspace = true

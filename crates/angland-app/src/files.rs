@@ -1,0 +1,151 @@
+//! Opening and saving, the same way natively and in the browser.
+//!
+//! A file dialog is asynchronous: natively it runs on a thread of its own, in the browser it is a
+//! task on the page. Either way its answer comes back through a channel, which the app polls once
+//! a frame, so the interface never waits on a dialog.
+
+use std::future::Future;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// What a file dialog came to.
+#[derive(Debug)]
+pub(crate) enum Event {
+    /// A file was picked and read.
+    Opened {
+        name: String,
+        path: Option<std::path::PathBuf>,
+        text: String,
+    },
+    /// A file was written. In the browser that means the download started.
+    Saved {
+        name: String,
+        path: Option<std::path::PathBuf>,
+    },
+    /// A font file was picked and read.
+    FontOpened { file_name: String, bytes: Vec<u8> },
+    /// Something went wrong; the text says what, for the user.
+    Failed(String),
+}
+
+/// Starts dialogs and collects their answers.
+pub(crate) struct Files {
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+}
+
+impl Files {
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = channel();
+        Self { tx, rx }
+    }
+
+    /// The answers that have come in since the last call.
+    pub(crate) fn poll(&self) -> Vec<Event> {
+        self.rx.try_iter().collect()
+    }
+
+    /// Asks the user for a file to open.
+    pub(crate) fn open(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Angland UI (*.ron)", &["ron"])
+                .pick_file()
+                .await
+            else {
+                return;
+            };
+            let bytes = file.read().await;
+            let event = match String::from_utf8(bytes) {
+                Ok(text) => Event::Opened {
+                    name: file.file_name(),
+                    path: path_of(&file),
+                    text,
+                },
+                Err(_) => Event::Failed(format!("{} is not a text file", file.file_name())),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks the user for a font file to import.
+    pub(crate) fn open_font(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Fonts (*.ttf, *.otf)", &["ttf", "otf"])
+                .pick_file()
+                .await
+            else {
+                return;
+            };
+            let bytes = file.read().await;
+            let _ = tx.send(Event::FontOpened {
+                file_name: file.file_name(),
+                bytes,
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks the user where to save `text`. In the browser this downloads a file instead.
+    pub(crate) fn save_as(&self, ctx: &egui::Context, text: String, suggested_name: &str) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        let suggested_name = suggested_name.to_owned();
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Angland UI (*.ron)", &["ron"])
+                .set_file_name(suggested_name)
+                .save_file()
+                .await
+            else {
+                return;
+            };
+            let event = match file.write(text.as_bytes()).await {
+                Ok(()) => Event::Saved {
+                    name: file.file_name(),
+                    path: path_of(&file),
+                },
+                Err(e) => Event::Failed(format!("could not save {}: {e}", file.file_name())),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Writes to a path already known, without asking. Native only: a browser has no paths.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn save_to(&self, path: &std::path::Path, text: &str) {
+        let event = match std::fs::write(path, text) {
+            Ok(()) => Event::Saved {
+                name: path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                path: Some(path.to_owned()),
+            },
+            Err(e) => Event::Failed(format!("could not save {}: {e}", path.display())),
+        };
+        let _ = self.tx.send(event);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn path_of(file: &rfd::FileHandle) -> Option<std::path::PathBuf> {
+    Some(file.path().to_owned())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn path_of(_: &rfd::FileHandle) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn(future: impl Future<Output = ()> + Send + 'static) {
+    std::thread::spawn(move || pollster::block_on(future));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn(future: impl Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(future);
+}

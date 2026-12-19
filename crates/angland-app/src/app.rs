@@ -1,0 +1,1049 @@
+//! The application: its state, menus, shortcuts and the editing history.
+
+use angland_model::{Document, History, Kind, NodeId};
+use angland_runtime::{Options, State};
+use egui::{Key, KeyboardShortcut, Modifiers};
+
+use crate::files::{Event, Files};
+
+/// What is being dragged: a new widget from the palette, or one already in the document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Payload {
+    /// A new widget of this kind.
+    New(Kind),
+    /// An existing widget, to be moved.
+    Move(NodeId),
+}
+
+/// Which view of the document the pointer is over while dragging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum View {
+    /// The canvas.
+    Canvas,
+    /// The widget list.
+    Tree,
+}
+
+/// Where a drop would go right now, shown in both views so the user sees it in each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DropHint {
+    /// The layout that would receive the widget.
+    pub(crate) parent: NodeId,
+    /// Its position among that layout's children (past the end means last).
+    pub(crate) index: usize,
+    /// The view the pointer is over, which works this out; the other one only draws it.
+    pub(crate) from: View,
+}
+
+/// What the right-hand panel shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RightTab {
+    /// The selected widget's properties and layout.
+    Properties,
+    /// The document's theme.
+    Theme,
+}
+
+/// What the central area shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The canvas: select, drop and arrange widgets.
+    Design,
+    /// The UI as a program would show it: buttons click, boxes take text.
+    Preview,
+}
+
+/// The designer.
+pub struct App {
+    pub(crate) doc: Document,
+    /// The document as it was at the end of the last frame, to notice changes.
+    baseline: Document,
+    history: History<Document>,
+    /// The state before the edit now under way. It joins the history once the pointer is up and
+    /// no text box has focus, so dragging a slider or typing a name is one step to undo.
+    edit_base: Option<Document>,
+    pub(crate) selected: Option<NodeId>,
+    pub(crate) mode: Mode,
+    /// Which tab of the right-hand panel is open.
+    pub(crate) right_tab: RightTab,
+    /// Where a drop would go, as found this frame. The widget list is drawn before the canvas, so
+    /// the canvas sees the list's answer at once and the list sees the canvas's a frame late.
+    pub(crate) hint: Option<DropHint>,
+    /// What `hint` was on the frame before.
+    pub(crate) prev_hint: Option<DropHint>,
+    /// Where the palette drew each of its buttons, so tests can aim at them.
+    pub(crate) palette_rects: Vec<(Kind, egui::Rect)>,
+    /// Where the canvas drew each widget.
+    pub(crate) design: State,
+    preview: State,
+    files: Files,
+    file_name: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    path: Option<std::path::PathBuf>,
+    dirty: bool,
+    pub(crate) status: String,
+    title: String,
+}
+
+impl App {
+    /// A designer with an empty document.
+    #[must_use]
+    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        Self::blank()
+    }
+
+    fn blank() -> Self {
+        let doc = Document::new();
+        Self {
+            baseline: doc.clone(),
+            doc,
+            history: History::new(),
+            edit_base: None,
+            selected: None,
+            mode: Mode::Design,
+            right_tab: RightTab::Properties,
+            hint: None,
+            prev_hint: None,
+            palette_rects: Vec::new(),
+            design: State::default(),
+            preview: State::default(),
+            files: Files::new(),
+            file_name: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            path: None,
+            dirty: false,
+            status: "Drag a widget from the palette onto the canvas, or click one to add it."
+                .into(),
+            title: String::new(),
+        }
+    }
+
+    // ----- Documents -----
+
+    /// Replaces the document with one from elsewhere (new, opened), forgetting the history.
+    fn load(&mut self, doc: Document) {
+        self.baseline = doc.clone();
+        self.doc = doc;
+        self.history.clear();
+        self.edit_base = None;
+        self.selected = None;
+        self.design = State::default();
+        self.preview = State::default();
+        self.dirty = false;
+    }
+
+    fn new_document(&mut self) {
+        self.load(Document::new());
+        self.file_name = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.path = None;
+        }
+        self.status = "New document.".into();
+    }
+
+    fn save(&mut self, ctx: &egui::Context) {
+        let text = match self.doc.to_ron() {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = e.to_string();
+                return;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = &self.path {
+            self.files.save_to(path, &text);
+            return;
+        }
+        self.save_as_text(ctx, text);
+    }
+
+    fn save_as(&mut self, ctx: &egui::Context) {
+        match self.doc.to_ron() {
+            Ok(text) => self.save_as_text(ctx, text),
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    fn save_as_text(&self, ctx: &egui::Context, text: String) {
+        let name = self.file_name.as_deref().unwrap_or("ui.ron");
+        self.files.save_as(ctx, text, name);
+    }
+
+    /// Takes in what finished file dialogs report.
+    fn handle_files(&mut self) {
+        for event in self.files.poll() {
+            match event {
+                Event::Opened { name, path, text } => match Document::from_ron(&text) {
+                    Ok(doc) => {
+                        self.load(doc);
+                        self.status = format!("Opened {name}.");
+                        self.file_name = Some(name);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            self.path = path;
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        let _ = path;
+                    }
+                    Err(e) => self.status = format!("Could not open {name}: {e}"),
+                },
+                Event::Saved { name, path } => {
+                    self.dirty = false;
+                    self.status = format!("Saved {name}.");
+                    self.file_name = Some(name);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        self.path = path;
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = path;
+                }
+                Event::FontOpened { file_name, bytes } => self.add_font(&file_name, bytes),
+                Event::Failed(message) => self.status = message,
+            }
+        }
+    }
+
+    // ----- Editing -----
+
+    /// Asks the user for a font file to keep in the theme.
+    pub(crate) fn import_font(&self, ctx: &egui::Context) {
+        self.files.open_font(ctx);
+    }
+
+    /// Keeps a font file in the document's theme, if it is a font egui can use.
+    pub(crate) fn add_font(&mut self, file_name: &str, bytes: Vec<u8>) {
+        if let Err(why) = angland_runtime::check_font(&bytes) {
+            self.status = format!("Could not use {file_name}: {why}.");
+            return;
+        }
+        let stem = std::path::Path::new(file_name)
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let wanted = angland_runtime::family_name(&bytes).unwrap_or(stem);
+        let name = self.doc.theme.add_font(&wanted, bytes.into());
+        self.status = format!("Imported the font {name}. Choose it under Text in the theme.");
+    }
+
+    /// Puts a new widget of `kind` where a click on the palette means: inside the selected
+    /// layout, or after the selected widget, or at the end of the top layout.
+    pub(crate) fn add_widget(&mut self, kind: Kind) {
+        let (parent, index) = match self.selected.and_then(|id| self.doc.get(id)) {
+            Some(n) if n.widget.is_container() => (n.id, usize::MAX),
+            Some(n) => self
+                .doc
+                .parent_of(n.id)
+                .map_or((self.doc.root.id, usize::MAX), |(p, i)| (p, i + 1)),
+            None => (self.doc.root.id, usize::MAX),
+        };
+        self.add_widget_at(kind, parent, index);
+    }
+
+    /// Puts a new widget of `kind` inside `parent` at `index`, and selects it.
+    pub(crate) fn add_widget_at(&mut self, kind: Kind, parent: NodeId, index: usize) {
+        let node = self.doc.create(kind);
+        let id = node.id;
+        let name = node.name.clone();
+        let place = self
+            .doc
+            .get(parent)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        match self.doc.insert(parent, index, node) {
+            Ok(()) => {
+                self.selected = Some(id);
+                self.status = format!("Added {name} to {place}.");
+            }
+            Err(e) => self.status = format!("Could not add {name}: {e}"),
+        }
+    }
+
+    /// Whether `payload` may be dropped inside `parent`: a widget can't go inside itself.
+    pub(crate) fn can_drop(&self, payload: Payload, parent: NodeId) -> bool {
+        match payload {
+            Payload::New(_) => true,
+            Payload::Move(id) => !self.doc.contains(id, parent),
+        }
+    }
+
+    /// Carries out a drop: adds the new widget, or moves the existing one.
+    pub(crate) fn drop_payload(&mut self, payload: Payload, parent: NodeId, index: usize) {
+        match payload {
+            Payload::New(kind) => self.add_widget_at(kind, parent, index),
+            Payload::Move(id) => match self.doc.move_node(id, parent, index) {
+                Ok(()) => {
+                    self.selected = Some(id);
+                    let name = self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default();
+                    let place = self
+                        .doc
+                        .get(parent)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default();
+                    self.status = format!("Moved {name} to {place}.");
+                }
+                Err(e) => self.status = format!("Could not move it: {e}"),
+            },
+        }
+    }
+
+    /// A label that follows the pointer while something is dragged.
+    fn drag_label(&self, ctx: &egui::Context) {
+        let Some(payload) = egui::DragAndDrop::payload::<Payload>(ctx) else {
+            return;
+        };
+        let Some(pos) = ctx.pointer_latest_pos() else {
+            return;
+        };
+        let text = match *payload {
+            Payload::New(kind) => kind.name().to_owned(),
+            Payload::Move(id) => self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default(),
+        };
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("angland-drag-label"),
+        ));
+        let galley = painter.layout_no_wrap(
+            text,
+            egui::FontId::proportional(13.0),
+            ctx.global_style().visuals.strong_text_color(),
+        );
+        let at = pos + egui::vec2(14.0, 14.0);
+        let back = egui::Rect::from_min_size(at, galley.size()).expand(4.0);
+        painter.rect_filled(back, 3.0, ctx.global_style().visuals.window_fill());
+        painter.galley(at, galley, egui::Color32::PLACEHOLDER);
+    }
+
+    pub(crate) fn delete_selected(&mut self) {
+        if let Some(id) = self.selected
+            && self.doc.remove(id).is_some()
+        {
+            self.selected = None;
+        }
+    }
+
+    pub(crate) fn duplicate_selected(&mut self) {
+        if let Some(copy) = self.selected.and_then(|id| self.doc.duplicate(id)) {
+            self.selected = Some(copy);
+        }
+    }
+
+    pub(crate) fn shift_selected(&mut self, delta: isize) {
+        if let Some(id) = self.selected {
+            self.doc.shift(id, delta);
+        }
+    }
+
+    fn undo(&mut self) {
+        self.flush_edit();
+        if let Some(previous) = self.history.undo(self.doc.clone()) {
+            self.baseline = previous.clone();
+            self.doc = previous;
+            self.dirty = true;
+        }
+    }
+
+    fn redo(&mut self) {
+        self.flush_edit();
+        if let Some(next) = self.history.redo(self.doc.clone()) {
+            self.baseline = next.clone();
+            self.doc = next;
+            self.dirty = true;
+        }
+    }
+
+    /// Ends the edit under way, so that it is a step of its own.
+    fn flush_edit(&mut self) {
+        if let Some(before) = self.edit_base.take() {
+            self.history.record(before);
+        }
+    }
+
+    /// Notices what the frame changed in the document, and files it in the history.
+    fn track_changes(&mut self, ctx: &egui::Context) {
+        if self.doc != self.baseline {
+            if self.edit_base.is_none() {
+                self.edit_base = Some(self.baseline.clone());
+            }
+            self.baseline = self.doc.clone();
+            self.dirty = true;
+        }
+        let busy = ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input();
+        if !busy {
+            self.flush_edit();
+        }
+        if self.selected.is_some_and(|id| self.doc.get(id).is_none()) {
+            self.selected = None;
+        }
+    }
+
+    // ----- Interface -----
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        const CMD: Modifiers = Modifiers::COMMAND;
+        // The more specific shortcut first: Ctrl+Shift+Z would also match Ctrl+Z.
+        let redo = KeyboardShortcut::new(CMD | Modifiers::SHIFT, Key::Z);
+        let redo_y = KeyboardShortcut::new(CMD, Key::Y);
+        let undo = KeyboardShortcut::new(CMD, Key::Z);
+        let duplicate = KeyboardShortcut::new(CMD, Key::D);
+        let save_as = KeyboardShortcut::new(CMD | Modifiers::SHIFT, Key::S);
+        let save = KeyboardShortcut::new(CMD, Key::S);
+        let open = KeyboardShortcut::new(CMD, Key::O);
+        let new = KeyboardShortcut::new(CMD, Key::N);
+        let delete = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
+        let pressed = |s: &KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
+
+        if pressed(&save_as) {
+            self.save_as(ctx);
+        } else if pressed(&save) {
+            self.save(ctx);
+        } else if pressed(&open) {
+            self.files.open(ctx);
+        } else if pressed(&new) {
+            self.new_document();
+        }
+        // While a text box has the keyboard, these belong to it.
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if pressed(&redo) || pressed(&redo_y) {
+            self.redo();
+        } else if pressed(&undo) {
+            self.undo();
+        } else if pressed(&duplicate) {
+            self.duplicate_selected();
+        } else if pressed(&delete) {
+            self.delete_selected();
+        }
+    }
+
+    fn menu(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("New").clicked() {
+                    self.new_document();
+                    ui.close();
+                }
+                if ui.button("Open…").clicked() {
+                    self.files.open(&ctx);
+                    ui.close();
+                }
+                ui.separator();
+                let save_label = if cfg!(target_arch = "wasm32") {
+                    "Download"
+                } else {
+                    "Save"
+                };
+                if ui.button(save_label).clicked() {
+                    self.save(&ctx);
+                    ui.close();
+                }
+                if !cfg!(target_arch = "wasm32") && ui.button("Save as…").clicked() {
+                    self.save_as(&ctx);
+                    ui.close();
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui
+                    .add_enabled(
+                        self.history.can_undo() || self.edit_base.is_some(),
+                        egui::Button::new("Undo"),
+                    )
+                    .clicked()
+                {
+                    self.undo();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .clicked()
+                {
+                    self.redo();
+                    ui.close();
+                }
+                ui.separator();
+                let has_selection = self.selected.is_some_and(|id| id != self.doc.root.id);
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Duplicate"))
+                    .clicked()
+                {
+                    self.duplicate_selected();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Delete"))
+                    .clicked()
+                {
+                    self.delete_selected();
+                    ui.close();
+                }
+            });
+            ui.separator();
+            ui.selectable_value(&mut self.mode, Mode::Design, "Design");
+            ui.selectable_value(&mut self.mode, Mode::Preview, "Preview");
+        });
+    }
+
+    fn window_title(&self) -> String {
+        let name = self.file_name.as_deref().unwrap_or("Untitled");
+        let mark = if self.dirty { "*" } else { "" };
+        format!("{name}{mark} - Angland")
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+impl App {
+    /// One frame of the whole interface.
+    fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.prev_hint = self.hint.take();
+        self.handle_files();
+        self.shortcuts(&ctx);
+
+        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.status);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(self.window_title());
+                });
+            });
+        });
+        egui::Panel::left("tools")
+            .default_size(260.0)
+            .min_size(180.0)
+            .show(ui, |ui| {
+                self.palette_ui(ui);
+                ui.separator();
+                self.tree_ui(ui);
+            });
+        egui::Panel::right("inspector")
+            .default_size(300.0)
+            .min_size(220.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.right_tab, RightTab::Properties, "Properties");
+                    ui.selectable_value(&mut self.right_tab, RightTab::Theme, "Theme");
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.right_tab {
+                        RightTab::Properties => self.inspector_ui(ui),
+                        RightTab::Theme => self.theme_ui(ui),
+                    });
+            });
+        egui::CentralPanel::default().show(ui, |ui| match self.mode {
+            Mode::Design => self.canvas_ui(ui),
+            Mode::Preview => self.preview_ui(ui),
+        });
+
+        self.drag_label(&ctx);
+        if self.hint != self.prev_hint {
+            // The other view draws it on the next frame; make sure there is one.
+            ctx.request_repaint();
+        }
+        self.track_changes(&ctx);
+        let title = self.window_title();
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+}
+
+impl App {
+    fn preview_ui(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::both().show(ui, |ui| {
+            angland_runtime::show(ui, &self.doc, &mut self.preview, Options::default());
+        });
+        if let Some(last) = self.preview.fired.pop() {
+            self.preview.fired.clear();
+            self.status = format!("Action raised: {last}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+
+    use super::*;
+
+    /// Runs frames of an app with scripted input.
+    struct Harness {
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            Self {
+                ctx: egui::Context::default(),
+                time: 0.0,
+            }
+        }
+
+        fn frame(&mut self, app: &mut App, events: Vec<Event>) {
+            self.time += 0.05;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let mut output = self.ctx.run_ui(input, |ui| app.show(ui));
+            output.textures_delta.clear();
+        }
+
+        fn move_to(&mut self, app: &mut App, pos: Pos2) {
+            self.frame(app, vec![Event::PointerMoved(pos)]);
+        }
+
+        fn button(&mut self, app: &mut App, pos: Pos2, pressed: bool) {
+            self.frame(
+                app,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+    }
+
+    /// An app whose document is a row holding two buttons.
+    fn app_with_row() -> (App, angland_model::NodeId) {
+        let mut app = App::blank();
+        let root = app.doc.root.id;
+        let row = app.doc.create(Kind::Horizontal);
+        let row_id = row.id;
+        app.doc.insert(root, 0, row).unwrap();
+        for _ in 0..2 {
+            let b = app.doc.create(Kind::Button);
+            app.doc.insert(row_id, usize::MAX, b).unwrap();
+        }
+        app.baseline = app.doc.clone();
+        (app, row_id)
+    }
+
+    #[test]
+    fn dragging_a_button_from_the_palette_into_a_row_adds_it() {
+        let (mut app, row) = app_with_row();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+
+        let from = palette_entry(Kind::Button);
+
+        // The row's second button, to drop beside.
+        let second = app.doc.get(row).unwrap().children[1].id;
+        let target = app.design.rect_of(second).expect("drawn").center();
+
+        h.move_to(&mut app, from);
+        h.button(&mut app, from, true);
+        h.move_to(&mut app, from + Vec2::new(30.0, 0.0));
+        h.move_to(&mut app, from + Vec2::new(60.0, 0.0));
+        assert!(egui::DragAndDrop::has_any_payload(&h.ctx), "the drag began");
+        h.move_to(&mut app, target);
+        h.move_to(&mut app, target + Vec2::new(1.0, 0.0));
+        h.button(&mut app, target + Vec2::new(1.0, 0.0), false);
+        h.frame(&mut app, vec![]);
+
+        assert_eq!(
+            app.doc.get(row).unwrap().children.len(),
+            3,
+            "status: {}",
+            app.status
+        );
+    }
+
+    /// Where on screen the palette's entry for `kind` is.
+    fn palette_entry(kind: Kind) -> Pos2 {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        app.palette_rects
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, r)| r.center())
+            .unwrap_or_else(|| panic!("no palette entry for {kind:?}"))
+    }
+
+    /// Drags `kind` from the palette and lets go at `target`.
+    fn drag(h: &mut Harness, app: &mut App, kind: Kind, target: Pos2) {
+        let from = palette_entry(kind);
+        h.move_to(app, from);
+        h.button(app, from, true);
+        h.move_to(app, from + Vec2::new(30.0, 0.0));
+        h.move_to(app, from + Vec2::new(60.0, 0.0));
+        h.move_to(app, target);
+        h.move_to(app, target + Vec2::new(1.0, 0.0));
+        h.button(app, target + Vec2::new(1.0, 0.0), false);
+        h.frame(app, vec![]);
+    }
+
+    /// Like `drag`, but the last move and the release arrive in one frame, as in a quick drag.
+    fn flick(h: &mut Harness, app: &mut App, kind: Kind, target: Pos2) {
+        let from = palette_entry(kind);
+        h.move_to(app, from);
+        h.button(app, from, true);
+        h.move_to(app, from + Vec2::new(30.0, 0.0));
+        let end = target + Vec2::new(1.0, 0.0);
+        h.frame(
+            app,
+            vec![
+                Event::PointerMoved(end),
+                Event::PointerButton {
+                    pos: end,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+        h.frame(app, vec![]);
+    }
+
+    #[test]
+    fn dropping_a_third_button_into_the_sample_row() {
+        let text = include_str!("../../../samples/sign-in.ron");
+        for (label, dx) in [
+            ("left of first", -20.0),
+            ("between", 0.0),
+            ("right of last", 40.0),
+        ] {
+            let mut app = App::blank();
+            app.load(Document::from_ron(text).unwrap());
+            let mut h = Harness::new();
+            h.frame(&mut app, vec![]);
+            h.frame(&mut app, vec![]);
+            let row = app.doc.root.children[3].id;
+            let kids = &app.doc.get(row).unwrap().children;
+            let (a, b) = (kids[0].id, kids[1].id);
+            let (ra, rb) = (
+                app.design.rect_of(a).unwrap(),
+                app.design.rect_of(b).unwrap(),
+            );
+            let target = if dx < 0.0 {
+                Pos2::new(ra.min.x + 2.0, ra.center().y)
+            } else if dx > 0.0 {
+                Pos2::new(rb.max.x - 2.0, rb.center().y)
+            } else {
+                Pos2::new((ra.max.x + rb.min.x) / 2.0, ra.center().y)
+            };
+            drag(&mut h, &mut app, Kind::Button, target);
+            assert_eq!(
+                app.doc.get(row).unwrap().children.len(),
+                3,
+                "{label}: status \"{}\"",
+                app.status
+            );
+        }
+    }
+
+    #[test]
+    fn a_quick_drag_still_drops() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        flick(&mut h, &mut app, Kind::Horizontal, Pos2::new(500.0, 200.0));
+        assert_eq!(app.doc.root.children.len(), 1, "status: {}", app.status);
+    }
+
+    #[test]
+    fn building_a_row_of_three_buttons_by_dragging() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+
+        drag(&mut h, &mut app, Kind::Horizontal, Pos2::new(500.0, 200.0));
+        assert_eq!(app.doc.root.children.len(), 1, "row added: {}", app.status);
+        let row = app.doc.root.children[0].id;
+
+        for n in 1..=3 {
+            h.frame(&mut app, vec![]);
+            let rect = app.design.rect_of(row).expect("row drawn");
+            // Aim at the empty end of the row, beside its buttons: the miss that was reported.
+            let beside = Pos2::new(rect.max.x - 10.0, rect.center().y);
+            drag(&mut h, &mut app, Kind::Button, beside);
+            assert_eq!(
+                app.doc.get(row).unwrap().children.len(),
+                n,
+                "button {n}: status \"{}\", row at {rect:?}",
+                app.status
+            );
+        }
+    }
+
+    /// Drags a widget of the document, from the pixel `from` to `to`.
+    fn drag_from(h: &mut Harness, app: &mut App, from: Pos2, to: Pos2) {
+        h.move_to(app, from);
+        h.button(app, from, true);
+        h.move_to(app, from + Vec2::new(0.0, 12.0));
+        h.move_to(app, from + Vec2::new(0.0, 24.0));
+        h.move_to(app, to);
+        h.move_to(app, to + Vec2::new(1.0, 0.0));
+        h.button(app, to + Vec2::new(1.0, 0.0), false);
+        h.frame(app, vec![]);
+    }
+
+    #[test]
+    fn dragging_a_widget_on_the_canvas_moves_it_into_a_layout() {
+        let (mut app, row) = app_with_row();
+        let root = app.doc.root.id;
+        let label = app.doc.create(Kind::Label);
+        let label_id = label.id;
+        app.doc.insert(root, 0, label).unwrap();
+        app.baseline = app.doc.clone();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+
+        let from = app.design.rect_of(label_id).unwrap().center();
+        let row_rect = app.design.rect_of(row).unwrap();
+        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
+        drag_from(&mut h, &mut app, from, to);
+
+        assert_eq!(
+            app.doc.parent_of(label_id).map(|p| p.0),
+            Some(row),
+            "status: {}",
+            app.status
+        );
+    }
+
+    #[test]
+    fn a_layout_cannot_be_dropped_into_itself() {
+        let (mut app, row) = app_with_row();
+        let first = app.doc.get(row).unwrap().children[0].id;
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+
+        let from = app.design.rect_of(row).unwrap().left_top() + Vec2::new(3.0, 3.0);
+        let to = app.design.rect_of(first).unwrap().center();
+        // The press lands on the row's padding, so the row is what is dragged.
+        drag_from(&mut h, &mut app, from, to);
+        assert_eq!(app.doc.parent_of(row).map(|p| p.0), Some(app.doc.root.id));
+        assert_eq!(app.doc.get(row).unwrap().children.len(), 2);
+    }
+
+    #[test]
+    fn dropping_on_the_tree_adds_inside_a_layout() {
+        // The tree's rows are somewhere in the left panel: find a place a Button dropped there
+        // lands inside the row.
+        let mut landed = false;
+        for y in (60..790).step_by(3) {
+            let (mut app, row) = app_with_row();
+            let mut h = Harness::new();
+            h.frame(&mut app, vec![]);
+            h.frame(&mut app, vec![]);
+            drag(&mut h, &mut app, Kind::Button, Pos2::new(60.0, y as f32));
+            if app.doc.get(row).unwrap().children.len() == 3 {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "no row of the tree took a Button into the layout");
+    }
+
+    /// Starts dragging a Button from the palette and moves to `over`, without letting go.
+    fn hold_over(h: &mut Harness, app: &mut App, over: Pos2) {
+        let from = palette_entry(Kind::Button);
+        h.move_to(app, from);
+        h.button(app, from, true);
+        h.move_to(app, from + Vec2::new(30.0, 0.0));
+        h.move_to(app, from + Vec2::new(60.0, 0.0));
+        h.move_to(app, over);
+        h.move_to(app, over + Vec2::new(1.0, 0.0));
+    }
+
+    #[test]
+    fn hovering_the_canvas_gives_the_list_the_same_target() {
+        let (mut app, row) = app_with_row();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        let rect = app.design.rect_of(row).unwrap();
+        hold_over(
+            &mut h,
+            &mut app,
+            Pos2::new(rect.max.x - 10.0, rect.center().y),
+        );
+        // One more frame, as the list sees the canvas's answer a frame late.
+        h.frame(&mut app, vec![]);
+        let hint = app.prev_hint.expect("the canvas found a target");
+        assert_eq!((hint.parent, hint.index, hint.from), (row, 2, View::Canvas));
+    }
+
+    #[test]
+    fn hovering_the_list_gives_the_canvas_the_same_target() {
+        // Hold a Button over each place in the left panel until one means "into the row".
+        let mut found = false;
+        for y in (60..790).step_by(3) {
+            let (mut app, row) = app_with_row();
+            let mut h = Harness::new();
+            h.frame(&mut app, vec![]);
+            h.frame(&mut app, vec![]);
+            hold_over(&mut h, &mut app, Pos2::new(60.0, y as f32));
+            if let Some(hint) = app.hint
+                && hint.from == View::Tree
+                && hint.parent == row
+            {
+                found = true;
+                break;
+            }
+        }
+        assert!(found, "no row of the list meant a place inside the layout");
+    }
+
+    #[test]
+    fn the_target_goes_away_when_nothing_is_dragged() {
+        let (mut app, _) = app_with_row();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.move_to(&mut app, Pos2::new(600.0, 300.0));
+        h.frame(&mut app, vec![]);
+        assert!(app.hint.is_none() && app.prev_hint.is_none());
+    }
+
+    #[test]
+    fn buttons_dragged_into_a_grid_fill_it_in_order() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        drag(&mut h, &mut app, Kind::Grid, Pos2::new(500.0, 200.0));
+        let grid = app.doc.root.children[0].id;
+
+        for n in 1..=3 {
+            h.frame(&mut app, vec![]);
+            let rect = app.design.rect_of(grid).expect("grid drawn");
+            // The empty end of the grid's last row.
+            drag(
+                &mut h,
+                &mut app,
+                Kind::Button,
+                Pos2::new(rect.max.x - 8.0, rect.max.y - 8.0),
+            );
+            assert_eq!(
+                app.doc.get(grid).unwrap().children.len(),
+                n,
+                "button {n}: {}",
+                app.status
+            );
+        }
+        // Two columns: the third button starts the second row, below the first.
+        let kids: Vec<_> = app
+            .doc
+            .get(grid)
+            .unwrap()
+            .children
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        h.frame(&mut app, vec![]);
+        let (first, third) = (
+            app.design.rect_of(kids[0]).unwrap(),
+            app.design.rect_of(kids[2]).unwrap(),
+        );
+        assert!(third.min.y > first.max.y - 1.0 && (third.min.x - first.min.x).abs() < 2.0);
+    }
+
+    #[test]
+    fn a_collapsing_header_stays_open_on_the_canvas() {
+        let mut app = App::blank();
+        let root = app.doc.root.id;
+        let section = app.doc.create(Kind::Collapsing);
+        let section_id = section.id;
+        // Even one that starts closed in the finished UI.
+        let mut section = section;
+        if let angland_model::Widget::Collapsing { open, .. } = &mut section.widget {
+            *open = false;
+        }
+        app.doc.insert(root, 0, section).unwrap();
+        let inner = app.doc.create(Kind::Label);
+        let inner_id = inner.id;
+        app.doc.insert(section_id, 0, inner).unwrap();
+        app.baseline = app.doc.clone();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        let inner_rect = app.design.rect_of(inner_id).expect("drawn");
+        assert!(inner_rect.is_positive(), "the header's contents are shown");
+    }
+
+    #[test]
+    fn importing_a_font_keeps_it_in_the_theme_and_it_can_be_undone() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        let (_, bytes) = angland_runtime::bundled_fonts()[1];
+        app.add_font("MyFont-Regular.ttf", bytes.to_vec());
+        assert_eq!(app.doc.theme.fonts.len(), 1, "status: {}", app.status);
+        // Named after what is inside the file.
+        assert!(
+            app.doc.theme.fonts[0].name.starts_with("JetBrains"),
+            "{}",
+            app.doc.theme.fonts[0].name
+        );
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        assert!(app.dirty);
+        app.undo();
+        assert!(app.doc.theme.fonts.is_empty(), "undo takes it out again");
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_font_is_refused_with_a_reason() {
+        let mut app = App::blank();
+        app.add_font("notes.ttf", b"just some text".to_vec());
+        assert!(app.doc.theme.fonts.is_empty());
+        assert!(
+            app.status.contains("notes.ttf") && app.status.contains("not a font"),
+            "{}",
+            app.status
+        );
+    }
+
+    #[test]
+    fn the_theme_reaches_the_canvas_and_not_the_designer() {
+        let mut app = App::blank();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        let designer_before = h.ctx.global_style().visuals.dark_mode;
+        app.doc.theme.base = angland_model::Base::Light;
+        app.doc.theme.rounding = 18.0;
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        // The program around the canvas keeps its own look.
+        assert_eq!(h.ctx.global_style().visuals.dark_mode, designer_before);
+        assert!(app.dirty, "a theme change is a change to the document");
+        app.undo();
+        assert_eq!(app.doc.theme, angland_model::Theme::default());
+    }
+
+    #[test]
+    fn the_theme_tab_and_the_properties_tab_both_draw() {
+        for tab in [RightTab::Properties, RightTab::Theme] {
+            let (mut app, row) = app_with_row();
+            app.selected = Some(row);
+            app.right_tab = tab;
+            let mut h = Harness::new();
+            for _ in 0..3 {
+                h.frame(&mut app, vec![]);
+            }
+        }
+    }
+}

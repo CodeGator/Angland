@@ -1,0 +1,13 @@
+/target
+**/*.rs.bk
+.claude/settings.local.json
+
+# Settings of JetBrains IDEs and VS Code
+.idea/
+.vscode/
+
+# Pictures and files made while checking the app
+shots/
+
+# The web build and release files made by `cargo xtask web`
+dist/

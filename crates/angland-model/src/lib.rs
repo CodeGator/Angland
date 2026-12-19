@@ -1,0 +1,19 @@
+//! Angland's document model.
+//!
+//! A [`Document`] is a tree of [`Node`]s, each holding one [`Widget`]. The model knows nothing of
+//! egui: the designer edits it, the runtime draws it and (later) the code generator reads it.
+//! It is saved as RON ([`Document::to_ron`], [`Document::from_ron`]).
+
+mod document;
+mod history;
+mod layout;
+mod theme;
+mod widget;
+
+pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
+pub use history::History;
+pub use layout::{Align, Layout, Sides, Size};
+pub use theme::{
+    BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,
+};
+pub use widget::{Category, Flow, Kind, Prop, TextRole, Widget};

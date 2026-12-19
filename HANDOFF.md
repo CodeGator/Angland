@@ -1,0 +1,96 @@
+# Angland — handoff
+
+Where the project stands, what was decided and what is open. How the code works is in
+[docs/development.md](docs/development.md).
+
+**Keep this file short:** replace lines rather than adding sections. No history, test steps or
+quotes; git has those.
+
+## Status (2026-12-19)
+
+- **0.1.0** is the working branch, and nothing is released or on GitHub yet (the repository is
+  assumed to be `CodeGator/Angland`; no remote is set).
+- Built and checked by tests, clippy and `cargo check` for `wasm32-unknown-unknown`: the model, the
+  runtime, and the designer (palette, widget list, canvas with drag-and-drop, inspector, undo and
+  redo, open and save as RON). Dragging works from the palette to the canvas or the widget list,
+  and an existing widget can be dragged on the canvas or in the list to move it. The owner's first
+  try found drops landing "hit or miss" (layouts shrank to their children, so the target was
+  tiny); layouts are now padded and full width in design mode, and the target layout is outlined
+  while dragging, in the canvas and in the widget list at once (`DropHint`: whichever view the
+  pointer is over works it out; the list is drawn first, so it sees the canvas's answer a frame
+  late). Drags are covered by tests that script the pointer through egui
+  (`app.rs` `tests`), but **the owner has not yet confirmed the fix by hand**.
+- **Not run at all:** `cargo xtask web` (needs `wasm-bindgen-cli` installed, of the version in
+  `Cargo.lock`, and was not), the browser build in a browser, `release.yml`, and `cargo deny`.
+- **Styling, steps 1 and 2 of 3 are in.** Step 1: each node has a `Layout` (width/height Natural,
+  Fixed or Fill; Align; Margin; Padding), in the inspector. Step 2: a per-document `Theme`
+  (`angland-model/src/theme.rs`: dark/light base, accent, optional background/surface/input/text
+  colors, text sizes, fonts, gap, button padding, rounding), edited in the right panel's Theme tab
+  and applied by `angland-runtime/src/theme.rs` only inside `show()`'s scope, so the designer keeps
+  its own look. Layout `spacing` is `Option` (None = theme's); labels have a text role. Fonts: Inter
+  and JetBrains Mono are bundled (OFL, `angland-runtime/fonts/`); imported .ttf/.otf are embedded in
+  the file as base64 (checked with skrifa; 12 MB cap). Traps: egui panics on an unbound named font
+  family, so `family_for` falls back until egui has it (a frame after `set_fonts`); fonts are
+  global to egui, the style is not. Step 3 (per-widget text color, fill, stroke, rounding,
+  cascading) is next. Not yet seen in the app by the owner; samples don't carry a theme yet.
+- Widgets in 0.1.0 (19): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
+  area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
+  Progress bar, Spinner, Separator, Spacer. `samples/controls.ron` uses most of them. Not yet seen
+  in the app by the owner.
+
+## Open work
+
+- Rust code generation (a second backend over the same model; its own crate when it starts).
+- A warning before closing or opening over unsaved changes.
+- More widgets: side/top/bottom panels, images, color picker, tables, tabs, menus.
+- An icon, and an installer if it is ever distributed.
+
+## Decisions to keep
+
+- **Layout:** virtual workspace under `crates/` (as Dunbrec) plus `xtask`. Crates:
+  `angland-model` (tree, RON, undo; no egui), `angland-runtime` (draws a document, finds drop
+  places), `angland-app` (the designer; native and browser).
+- **Licence:** GPL-3.0-or-later for everything, by the owner's choice. (Offered and not chosen:
+  a permissive licence for the model and runtime crates.)
+- **egui/eframe 0.36**, edition 2024, Rust 1.100.1 pinned in CI.
+- **File format:** RON, versioned (`FORMAT_VERSION`); a newer file is refused, not half-read.
+  Files are shown with the extension `.ron` (a choice made without asking: change it if you want
+  something like `.angland`).
+- **Output:** a runtime-loaded file while designing; generated Rust code later, for the final
+  result.
+- **Browser:** the whole designer runs in the browser. There, "Save" is a download and "Open" an
+  upload (`rfd`'s async dialogs); there are no file paths.
+- **Layouts only, no free positioning:** egui lays widgets out in flow; the designer follows that.
+- American spelling in the interface is not yet decided.
+
+## Traps
+
+- **Layout rules (`angland-runtime/src/render.rs`):** Fixed is the content size, margins and
+  padding not counted. Fill takes the room left across a column or a row, and means Natural in a
+  grid; height Fill only means something in a parent of known height. Align (centre, right) goes by
+  the widget's width on the frame before (egui can't measure first), so a widget moves on its second
+  frame, and it only shows when the parent is wider than the widget: the top layout fills the window
+  for that reason. egui can't align each widget separately inside a row, so Align is for vertical
+  parents only. Two Fill widgets in one row: the first takes all.
+- The canvas draws real sizes. A layout is a drop target across its parent's whole width (or height,
+  in a row), worked out in `design::drop_area`, not drawn bigger: don't pad layouts to make them
+  easier to hit.
+
+- Choices made for the new widgets without asking the owner (change if wrong): a Grid fills its
+  cells in reading order from a "Columns" count, and a drop goes beside the nearest cell; a
+  collapsing header is forced open on the canvas; a scroll area has only "Max height", so what is
+  scrolled out of view can't be dropped on; the Spinner is a static circle on the canvas (the real
+  one repaints for ever); a slider, drag value or progress bar shares one number per binding and
+  starts at its own "Value"; combo and radio keep the chosen item's number; a Hyperlink opens only
+  `http(s)://` addresses.
+
+- egui 0.36 differs from older versions: `App::ui` (not `update`), `Panel::top/left/...` with
+  `.show(ui, ..)`, `MenuBar::new().ui(..)`. The reference projects Adua (0.36) and Dunbrec (0.33)
+  differ; copy from Adua.
+- `gen` is a reserved word in edition 2024.
+- A drag's widget is the one under the *press* (`pointer.press_origin()`), not under the pointer
+  when egui reports the drag started: it has moved by then.
+- The canvas puts one transparent layer over the drawn UI, so that clicks select instead of
+  pressing the widgets. Anything that must stay clickable on the canvas has to be drawn after it.
+- Undo is by snapshot: an edit joins the history only when the pointer is up and no text box has
+  focus (`App::track_changes`).

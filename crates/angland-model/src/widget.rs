@@ -1,0 +1,761 @@
+//! The kinds of widget, and the properties each one has.
+
+use serde::{Deserialize, Serialize};
+
+/// A group of kinds, as the palette sorts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Category {
+    /// Widgets that hold other widgets.
+    Layouts,
+    /// Text, buttons and links.
+    Basic,
+    /// Widgets that take a value from the user.
+    Input,
+    /// Widgets that only show something.
+    Display,
+}
+
+impl Category {
+    /// The categories, in the order the palette shows them.
+    pub const ALL: [Category; 4] = [
+        Category::Layouts,
+        Category::Basic,
+        Category::Input,
+        Category::Display,
+    ];
+
+    /// The name shown to the user.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Layouts => "Layouts",
+            Category::Basic => "Basic",
+            Category::Input => "Input",
+            Category::Display => "Display",
+        }
+    }
+}
+
+/// Which kind of widget a node is, without its properties. This is what the palette offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// A line of text.
+    Label,
+    /// A push button.
+    Button,
+    /// A one-line or multi-line text box.
+    TextEdit,
+    /// A check box with a caption.
+    Checkbox,
+    /// A link to a web address.
+    Hyperlink,
+    /// A slider for a number.
+    Slider,
+    /// A number you change by dragging or typing.
+    DragValue,
+    /// A drop-down list.
+    ComboBox,
+    /// A set of radio buttons, one chosen.
+    RadioGroup,
+    /// A bar showing how far something has got.
+    ProgressBar,
+    /// A busy indicator.
+    Spinner,
+    /// A line between widgets.
+    Separator,
+    /// An empty gap.
+    Spacer,
+    /// A container that lays its children out top to bottom.
+    Vertical,
+    /// A container that lays its children out left to right.
+    Horizontal,
+    /// A container that lays its children out in rows and columns.
+    Grid,
+    /// A container drawn inside a border.
+    Group,
+    /// A container with a title that opens and closes.
+    Collapsing,
+    /// A container that scrolls when its contents are too tall.
+    ScrollArea,
+}
+
+impl Kind {
+    /// Every kind, in the order the palette shows them.
+    pub const ALL: [Kind; 19] = [
+        Kind::Vertical,
+        Kind::Horizontal,
+        Kind::Grid,
+        Kind::Group,
+        Kind::Collapsing,
+        Kind::ScrollArea,
+        Kind::Label,
+        Kind::Button,
+        Kind::TextEdit,
+        Kind::Checkbox,
+        Kind::Hyperlink,
+        Kind::Slider,
+        Kind::DragValue,
+        Kind::ComboBox,
+        Kind::RadioGroup,
+        Kind::ProgressBar,
+        Kind::Spinner,
+        Kind::Separator,
+        Kind::Spacer,
+    ];
+
+    /// The name shown to the user.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Label => "Label",
+            Kind::Button => "Button",
+            Kind::TextEdit => "Text edit",
+            Kind::Checkbox => "Check box",
+            Kind::Hyperlink => "Hyperlink",
+            Kind::Slider => "Slider",
+            Kind::DragValue => "Drag value",
+            Kind::ComboBox => "Combo box",
+            Kind::RadioGroup => "Radio group",
+            Kind::ProgressBar => "Progress bar",
+            Kind::Spinner => "Spinner",
+            Kind::Separator => "Separator",
+            Kind::Spacer => "Spacer",
+            Kind::Vertical => "Vertical layout",
+            Kind::Horizontal => "Horizontal layout",
+            Kind::Grid => "Grid",
+            Kind::Group => "Group",
+            Kind::Collapsing => "Collapsing header",
+            Kind::ScrollArea => "Scroll area",
+        }
+    }
+
+    /// Where the palette lists it.
+    #[must_use]
+    pub fn category(self) -> Category {
+        match self {
+            Kind::Vertical
+            | Kind::Horizontal
+            | Kind::Grid
+            | Kind::Group
+            | Kind::Collapsing
+            | Kind::ScrollArea => Category::Layouts,
+            Kind::Label | Kind::Button | Kind::TextEdit | Kind::Checkbox | Kind::Hyperlink => {
+                Category::Basic
+            }
+            Kind::Slider | Kind::DragValue | Kind::ComboBox | Kind::RadioGroup => Category::Input,
+            Kind::ProgressBar | Kind::Spinner | Kind::Separator | Kind::Spacer => Category::Display,
+        }
+    }
+
+    /// Whether widgets of this kind hold other widgets.
+    #[must_use]
+    pub fn is_container(self) -> bool {
+        self.category() == Category::Layouts
+    }
+}
+
+/// How a container places its children, which decides where a dropped widget goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    /// Left to right.
+    Row,
+    /// Top to bottom.
+    Column,
+    /// In rows and columns, in reading order.
+    Grid,
+}
+
+/// Which of the theme's kinds of text a label is set in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextRole {
+    /// Ordinary text.
+    #[default]
+    Body,
+    /// A heading.
+    Heading,
+    /// Small print.
+    Small,
+    /// Code.
+    Monospace,
+}
+
+impl TextRole {
+    /// Every role, in the order the inspector lists them.
+    pub const ALL: [TextRole; 4] = [
+        TextRole::Body,
+        TextRole::Heading,
+        TextRole::Small,
+        TextRole::Monospace,
+    ];
+
+    /// The name shown to the user.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            TextRole::Body => "Body",
+            TextRole::Heading => "Heading",
+            TextRole::Small => "Small",
+            TextRole::Monospace => "Monospace",
+        }
+    }
+}
+
+/// A widget and its properties.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Widget {
+    /// A line of text.
+    Label {
+        /// The text shown.
+        text: String,
+        /// Which of the theme's kinds of text it is set in.
+        #[serde(default)]
+        role: TextRole,
+    },
+    /// A push button.
+    Button {
+        /// The caption.
+        text: String,
+        /// The name of the action raised when the button is clicked.
+        action: String,
+    },
+    /// A text box.
+    TextEdit {
+        /// The name of the value the text is kept in. Empty: the widget keeps its own.
+        binding: String,
+        /// Grey text shown while the box is empty.
+        hint: String,
+        /// Whether the box has several lines.
+        multiline: bool,
+    },
+    /// A check box.
+    Checkbox {
+        /// The caption.
+        text: String,
+        /// The name of the value the state is kept in. Empty: the widget keeps its own.
+        binding: String,
+    },
+    /// A link.
+    Hyperlink {
+        /// What the link says.
+        text: String,
+        /// Where it goes. Only `http://` and `https://` addresses are opened.
+        url: String,
+    },
+    /// A slider.
+    Slider {
+        /// The name of the value kept. Empty: the widget keeps its own.
+        binding: String,
+        /// The smallest value.
+        min: f32,
+        /// The largest value.
+        max: f32,
+        /// The value it starts at.
+        value: f32,
+        /// Whether it runs up and down.
+        vertical: bool,
+    },
+    /// A draggable number.
+    DragValue {
+        /// The name of the value kept. Empty: the widget keeps its own.
+        binding: String,
+        /// The smallest value.
+        min: f32,
+        /// The largest value.
+        max: f32,
+        /// The value it starts at.
+        value: f32,
+        /// How much the value changes for each point the pointer is dragged.
+        speed: f32,
+    },
+    /// A drop-down list.
+    ComboBox {
+        /// The name of the value kept (the number of the chosen item). Empty: its own.
+        binding: String,
+        /// The items.
+        options: Vec<String>,
+        /// The item chosen at the start, counting from 0.
+        selected: usize,
+    },
+    /// Radio buttons.
+    RadioGroup {
+        /// The name of the value kept (the number of the chosen item). Empty: its own.
+        binding: String,
+        /// The items.
+        options: Vec<String>,
+        /// The item chosen at the start, counting from 0.
+        selected: usize,
+        /// Whether they sit side by side.
+        horizontal: bool,
+    },
+    /// A progress bar.
+    ProgressBar {
+        /// The name of the value shown, from 0 to 1. Empty: the widget keeps its own.
+        binding: String,
+        /// The value it starts at, from 0 to 1.
+        value: f32,
+        /// Whether to write the percentage on the bar.
+        show_percentage: bool,
+    },
+    /// A busy indicator.
+    Spinner,
+    /// A line.
+    Separator {
+        /// Whether it runs up and down.
+        vertical: bool,
+    },
+    /// An empty gap.
+    Spacer {
+        /// How big the gap is, in points.
+        size: f32,
+    },
+    /// Children top to bottom.
+    Vertical {
+        /// The gap between children, in points; the theme's if not set.
+        #[serde(default)]
+        spacing: Option<f32>,
+    },
+    /// Children left to right.
+    Horizontal {
+        /// The gap between children, in points; the theme's if not set.
+        #[serde(default)]
+        spacing: Option<f32>,
+    },
+    /// Children in rows and columns.
+    Grid {
+        /// How many children make a row.
+        columns: usize,
+        /// The gap between cells, in points; the theme's if not set.
+        #[serde(default)]
+        spacing: Option<f32>,
+    },
+    /// Children top to bottom, inside a border.
+    Group {
+        /// The gap between children, in points; the theme's if not set.
+        #[serde(default)]
+        spacing: Option<f32>,
+    },
+    /// Children under a title that opens and closes.
+    Collapsing {
+        /// The title.
+        title: String,
+        /// Whether it starts open.
+        open: bool,
+    },
+    /// Children in an area that scrolls when they don't fit its height.
+    ScrollArea,
+}
+
+/// One editable property of a widget, as the inspector shows it.
+#[derive(Debug)]
+pub enum Prop<'a> {
+    /// Free text.
+    Text {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut String,
+    },
+    /// On or off.
+    Flag {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut bool,
+    },
+    /// A number between two limits.
+    Number {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut f32,
+        /// The smallest value.
+        min: f32,
+        /// The largest value.
+        max: f32,
+        /// How much dragging changes it.
+        speed: f32,
+    },
+    /// A whole number between two limits.
+    Count {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut usize,
+        /// The smallest value.
+        min: usize,
+        /// The largest value.
+        max: usize,
+    },
+    /// A number that may be left to the theme.
+    OptionalNumber {
+        /// What the property is called.
+        label: &'static str,
+        /// The value; `None` means the theme's.
+        value: &'a mut Option<f32>,
+        /// The smallest value.
+        min: f32,
+        /// The largest value.
+        max: f32,
+        /// How much dragging changes it.
+        speed: f32,
+    },
+    /// Which kind of text.
+    Role {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut TextRole,
+    },
+    /// A list of lines of text, edited one to a line.
+    Lines {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut Vec<String>,
+    },
+}
+
+/// The widest range the number properties of sliders and the like are allowed.
+const RANGE: f32 = 1.0e6;
+
+fn text<'a>(label: &'static str, value: &'a mut String) -> Prop<'a> {
+    Prop::Text { label, value }
+}
+
+fn flag<'a>(label: &'static str, value: &'a mut bool) -> Prop<'a> {
+    Prop::Flag { label, value }
+}
+
+fn number<'a>(label: &'static str, value: &'a mut f32, min: f32, max: f32, speed: f32) -> Prop<'a> {
+    Prop::Number {
+        label,
+        value,
+        min,
+        max,
+        speed,
+    }
+}
+
+/// A number with the limits and speed that suit a slider's or drag value's own range.
+fn ranged<'a>(label: &'static str, value: &'a mut f32) -> Prop<'a> {
+    number(label, value, -RANGE, RANGE, 0.1)
+}
+
+fn spacing(value: &mut Option<f32>) -> Prop<'_> {
+    Prop::OptionalNumber {
+        label: "Spacing",
+        value,
+        min: 0.0,
+        max: 64.0,
+        speed: 0.25,
+    }
+}
+
+impl Widget {
+    /// A new widget of `kind` with sensible starting properties.
+    #[must_use]
+    pub fn new(kind: Kind) -> Self {
+        let options = || vec!["One".to_owned(), "Two".to_owned(), "Three".to_owned()];
+        match kind {
+            Kind::Label => Widget::Label {
+                text: "Label".into(),
+                role: TextRole::Body,
+            },
+            Kind::Button => Widget::Button {
+                text: "Button".into(),
+                action: String::new(),
+            },
+            Kind::TextEdit => Widget::TextEdit {
+                binding: String::new(),
+                hint: String::new(),
+                multiline: false,
+            },
+            Kind::Checkbox => Widget::Checkbox {
+                text: "Check box".into(),
+                binding: String::new(),
+            },
+            Kind::Hyperlink => Widget::Hyperlink {
+                text: "Link".into(),
+                url: "https://".into(),
+            },
+            Kind::Slider => Widget::Slider {
+                binding: String::new(),
+                min: 0.0,
+                max: 100.0,
+                value: 50.0,
+                vertical: false,
+            },
+            Kind::DragValue => Widget::DragValue {
+                binding: String::new(),
+                min: 0.0,
+                max: 100.0,
+                value: 0.0,
+                speed: 1.0,
+            },
+            Kind::ComboBox => Widget::ComboBox {
+                binding: String::new(),
+                options: options(),
+                selected: 0,
+            },
+            Kind::RadioGroup => Widget::RadioGroup {
+                binding: String::new(),
+                options: options(),
+                selected: 0,
+                horizontal: false,
+            },
+            Kind::ProgressBar => Widget::ProgressBar {
+                binding: String::new(),
+                value: 0.5,
+                show_percentage: true,
+            },
+            Kind::Spinner => Widget::Spinner,
+            Kind::Separator => Widget::Separator { vertical: false },
+            Kind::Spacer => Widget::Spacer { size: 16.0 },
+            Kind::Vertical => Widget::Vertical { spacing: None },
+            Kind::Horizontal => Widget::Horizontal { spacing: None },
+            Kind::Grid => Widget::Grid {
+                columns: 2,
+                spacing: None,
+            },
+            Kind::Group => Widget::Group { spacing: None },
+            Kind::Collapsing => Widget::Collapsing {
+                title: "Section".into(),
+                open: true,
+            },
+            Kind::ScrollArea => Widget::ScrollArea,
+        }
+    }
+
+    /// Which kind this widget is.
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        match self {
+            Widget::Label { .. } => Kind::Label,
+            Widget::Button { .. } => Kind::Button,
+            Widget::TextEdit { .. } => Kind::TextEdit,
+            Widget::Checkbox { .. } => Kind::Checkbox,
+            Widget::Hyperlink { .. } => Kind::Hyperlink,
+            Widget::Slider { .. } => Kind::Slider,
+            Widget::DragValue { .. } => Kind::DragValue,
+            Widget::ComboBox { .. } => Kind::ComboBox,
+            Widget::RadioGroup { .. } => Kind::RadioGroup,
+            Widget::ProgressBar { .. } => Kind::ProgressBar,
+            Widget::Spinner => Kind::Spinner,
+            Widget::Separator { .. } => Kind::Separator,
+            Widget::Spacer { .. } => Kind::Spacer,
+            Widget::Vertical { .. } => Kind::Vertical,
+            Widget::Horizontal { .. } => Kind::Horizontal,
+            Widget::Grid { .. } => Kind::Grid,
+            Widget::Group { .. } => Kind::Group,
+            Widget::Collapsing { .. } => Kind::Collapsing,
+            Widget::ScrollArea => Kind::ScrollArea,
+        }
+    }
+
+    /// Whether this widget holds other widgets.
+    #[must_use]
+    pub fn is_container(&self) -> bool {
+        self.kind().is_container()
+    }
+
+    /// How a container places its children; `None` for a widget that has none.
+    #[must_use]
+    pub fn flow(&self) -> Option<Flow> {
+        match self {
+            Widget::Horizontal { .. } => Some(Flow::Row),
+            Widget::Grid { .. } => Some(Flow::Grid),
+            Widget::Vertical { .. }
+            | Widget::Group { .. }
+            | Widget::Collapsing { .. }
+            | Widget::ScrollArea => Some(Flow::Column),
+            _ => None,
+        }
+    }
+
+    /// The name of the value this widget keeps, if it keeps one. Empty means it keeps its own.
+    #[must_use]
+    pub fn binding(&self) -> Option<&str> {
+        match self {
+            Widget::TextEdit { binding, .. }
+            | Widget::Checkbox { binding, .. }
+            | Widget::Slider { binding, .. }
+            | Widget::DragValue { binding, .. }
+            | Widget::ComboBox { binding, .. }
+            | Widget::RadioGroup { binding, .. }
+            | Widget::ProgressBar { binding, .. } => Some(binding),
+            _ => None,
+        }
+    }
+
+    /// The properties the inspector offers, in display order.
+    pub fn props_mut(&mut self) -> Vec<Prop<'_>> {
+        match self {
+            Widget::Label { text: t, role } => vec![
+                text("Text", t),
+                Prop::Role {
+                    label: "Style",
+                    value: role,
+                },
+            ],
+            Widget::Button { text: t, action } => vec![text("Text", t), text("Action", action)],
+            Widget::TextEdit {
+                binding,
+                hint,
+                multiline,
+            } => vec![
+                text("Binding", binding),
+                text("Hint", hint),
+                flag("Multiline", multiline),
+            ],
+            Widget::Checkbox { text: t, binding } => {
+                vec![text("Text", t), text("Binding", binding)]
+            }
+            Widget::Hyperlink { text: t, url } => vec![text("Text", t), text("Address", url)],
+            Widget::Slider {
+                binding,
+                min,
+                max,
+                value,
+                vertical,
+            } => vec![
+                text("Binding", binding),
+                ranged("Minimum", min),
+                ranged("Maximum", max),
+                ranged("Value", value),
+                flag("Vertical", vertical),
+            ],
+            Widget::DragValue {
+                binding,
+                min,
+                max,
+                value,
+                speed,
+            } => vec![
+                text("Binding", binding),
+                ranged("Minimum", min),
+                ranged("Maximum", max),
+                ranged("Value", value),
+                number("Speed", speed, 0.001, 1000.0, 0.05),
+            ],
+            Widget::ComboBox {
+                binding,
+                options,
+                selected,
+            } => {
+                let last = options.len().saturating_sub(1);
+                vec![
+                    text("Binding", binding),
+                    Prop::Lines {
+                        label: "Items",
+                        value: options,
+                    },
+                    Prop::Count {
+                        label: "Selected",
+                        value: selected,
+                        min: 0,
+                        max: last,
+                    },
+                ]
+            }
+            Widget::RadioGroup {
+                binding,
+                options,
+                selected,
+                horizontal,
+            } => {
+                let last = options.len().saturating_sub(1);
+                vec![
+                    text("Binding", binding),
+                    Prop::Lines {
+                        label: "Items",
+                        value: options,
+                    },
+                    Prop::Count {
+                        label: "Selected",
+                        value: selected,
+                        min: 0,
+                        max: last,
+                    },
+                    flag("Horizontal", horizontal),
+                ]
+            }
+            Widget::ProgressBar {
+                binding,
+                value,
+                show_percentage,
+            } => vec![
+                text("Binding", binding),
+                number("Value", value, 0.0, 1.0, 0.01),
+                flag("Show percentage", show_percentage),
+            ],
+            Widget::Spinner | Widget::ScrollArea => Vec::new(),
+            Widget::Separator { vertical } => vec![flag("Vertical", vertical)],
+            Widget::Spacer { size } => vec![number("Size", size, 0.0, 512.0, 0.5)],
+            Widget::Vertical { spacing: s }
+            | Widget::Horizontal { spacing: s }
+            | Widget::Group { spacing: s } => vec![spacing(s)],
+            Widget::Grid {
+                columns,
+                spacing: s,
+            } => vec![
+                Prop::Count {
+                    label: "Columns",
+                    value: columns,
+                    min: 1,
+                    max: 32,
+                },
+                spacing(s),
+            ],
+            Widget::Collapsing { title, open } => vec![text("Title", title), flag("Open", open)],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_builds_the_widget_of_its_own_kind() {
+        for kind in Kind::ALL {
+            assert_eq!(Widget::new(kind).kind(), kind);
+        }
+    }
+
+    #[test]
+    fn every_kind_is_in_the_palette_once() {
+        for kind in Kind::ALL {
+            assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
+        }
+        // ALL is how the palette lists them: nothing may be missing.
+        assert_eq!(Kind::ALL.len(), 19);
+    }
+
+    #[test]
+    fn only_layouts_have_a_flow_and_hold_children() {
+        for kind in Kind::ALL {
+            let widget = Widget::new(kind);
+            assert_eq!(widget.is_container(), widget.flow().is_some(), "{kind:?}");
+            assert_eq!(widget.is_container(), kind.category() == Category::Layouts);
+        }
+    }
+
+    #[test]
+    fn every_widget_lists_its_properties() {
+        for kind in Kind::ALL {
+            let mut widget = Widget::new(kind);
+            let has_binding = widget.binding().is_some();
+            let props = widget.props_mut();
+            let binds = props
+                .iter()
+                .any(|p| matches!(p, Prop::Text { label, .. } if *label == "Binding"));
+            assert_eq!(binds, has_binding, "{kind:?}");
+            // Only these have nothing to set (a scroll area is sized by its layout).
+            assert_eq!(
+                props.is_empty(),
+                matches!(kind, Kind::Spinner | Kind::ScrollArea),
+                "{kind:?}"
+            );
+        }
+    }
+}

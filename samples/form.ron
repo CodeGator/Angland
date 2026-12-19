@@ -1,0 +1,171 @@
+Document(
+    version: 1,
+    root: Node(
+        id: 0,
+        name: "Root",
+        widget: Vertical(
+            spacing: 8.0,
+        ),
+        layout: Layout(
+            width: Fill,
+        ),
+        children: [
+            Node(
+                id: 1,
+                name: "Card",
+                widget: Group(
+                    spacing: 8.0,
+                ),
+                layout: Layout(
+                    width: Fixed(360.0),
+                    align: Center,
+                    margin: Sides(
+                        left: 0.0,
+                        top: 24.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                    ),
+                    padding: Sides(
+                        left: 12.0,
+                        top: 12.0,
+                        right: 12.0,
+                        bottom: 12.0,
+                    ),
+                ),
+                children: [
+                    Node(
+                        id: 2,
+                        name: "Label 1",
+                        widget: Label(
+                            text: "Create account",
+                        ),
+                        layout: Layout(
+                            margin: Sides(
+                                left: 0.0,
+                                top: 0.0,
+                                right: 0.0,
+                                bottom: 4.0,
+                            ),
+                        ),
+                    ),
+                    Node(
+                        id: 3,
+                        name: "Separator 1",
+                        widget: Separator(
+                            vertical: false,
+                        ),
+                    ),
+                    Node(
+                        id: 4,
+                        name: "Label 2",
+                        widget: Label(
+                            text: "Name",
+                        ),
+                        layout: Layout(
+                            margin: Sides(
+                                left: 0.0,
+                                top: 6.0,
+                                right: 0.0,
+                                bottom: 0.0,
+                            ),
+                        ),
+                    ),
+                    Node(
+                        id: 5,
+                        name: "Text edit 1",
+                        widget: TextEdit(
+                            binding: "name",
+                            hint: "Your name",
+                            multiline: false,
+                        ),
+                        layout: Layout(
+                            width: Fill,
+                        ),
+                    ),
+                    Node(
+                        id: 6,
+                        name: "Label 3",
+                        widget: Label(
+                            text: "Email",
+                        ),
+                        layout: Layout(
+                            margin: Sides(
+                                left: 0.0,
+                                top: 6.0,
+                                right: 0.0,
+                                bottom: 0.0,
+                            ),
+                        ),
+                    ),
+                    Node(
+                        id: 7,
+                        name: "Text edit 2",
+                        widget: TextEdit(
+                            binding: "email",
+                            hint: "you@example.com",
+                            multiline: false,
+                        ),
+                        layout: Layout(
+                            width: Fill,
+                        ),
+                    ),
+                    Node(
+                        id: 8,
+                        name: "Check box 1",
+                        widget: Checkbox(
+                            text: "Send me news",
+                            binding: "",
+                        ),
+                        layout: Layout(
+                            margin: Sides(
+                                left: 0.0,
+                                top: 8.0,
+                                right: 0.0,
+                                bottom: 0.0,
+                            ),
+                        ),
+                    ),
+                    Node(
+                        id: 9,
+                        name: "Horizontal layout 1",
+                        widget: Horizontal(
+                            spacing: 8.0,
+                        ),
+                        layout: Layout(
+                            margin: Sides(
+                                left: 0.0,
+                                top: 12.0,
+                                right: 0.0,
+                                bottom: 0.0,
+                            ),
+                        ),
+                        children: [
+                            Node(
+                                id: 10,
+                                name: "Button 1",
+                                widget: Button(
+                                    text: "Cancel",
+                                    action: "cancel",
+                                ),
+                                layout: Layout(
+                                    width: Fixed(110.0),
+                                ),
+                            ),
+                            Node(
+                                id: 11,
+                                name: "Button 2",
+                                widget: Button(
+                                    text: "Create",
+                                    action: "create",
+                                ),
+                                layout: Layout(
+                                    width: Fixed(110.0),
+                                ),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    ),
+)
