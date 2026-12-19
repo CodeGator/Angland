@@ -28,13 +28,20 @@ with a type the designer knows (`bool`, `String`, a number type, an enum), would
 A "Custom" node that calls a function the programmer writes covers a plot, a canvas or anything
 else. Reusable components and designs split over several files follow from it.
 
+*Option, not yet planned: named custom controls.* A control is declared once (name, icon, the Rust
+function, and a few typed properties, perhaps in a `.ron` registry file in the project). It then
+appears in the palette like a built-in widget, the inspector edits its properties, and generated
+code passes them to the function. The designer still draws a labelled placeholder, since it cannot
+run the program's code; drawing the real control would need a plug-in or a project-specific
+designer, which is far larger.
+
 ## 4. More egui widgets (done but tables)
 
 Done: tooltips, bold/italic/underline/strikethrough labels, colour picker, tabs, windows, modal
 dialogs, panels (only in the top layout, drawn first) and images (PNG/JPEG kept in the file).
 *Missing:* tables (need rows from a `Vec`, item 5), and rich text beyond labels.
 
-## 5. Behaviour that depends on state
+## 5. Behaviour that depends on state (visible and enabled conditions are done)
 
 *Missing:* a screen is static.
 
@@ -42,12 +49,12 @@ Visible and enabled conditions ("enable Save when the name is not empty"), rows 
 `Vec`, tab order and keyboard shortcuts. Without these, generated code must be edited by hand,
 which Angland's "never edit the generated file" rule rules out.
 
-## 6. A faster edit loop
+## 6. A faster edit loop (done)
 
-*Missing:* nothing reloads.
-
-Reload the `.ron` file in a running program (the runtime already loads it), and generate an
-`egui_kittest` snapshot test for each screen.
+`angland_runtime::Reloader` follows a `.ron` file in a running program (`examples/live`), and
+`angland-cli generate --tests` / `angland_build::generate_with_test` write an `egui_kittest`
+snapshot test for the screen. Not done: reloading generated code (it is compiled, so that needs a
+rebuild), and a test per screen of a multi-file design (item 3).
 
 ## 7. Designer comfort
 

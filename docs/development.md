@@ -15,7 +15,11 @@ angland-codegen    generate(&Document, bundled fonts) -> Generated { code, fonts
 angland-cli        generate / generate --check on a .ron file, using codegen's `files::write` and
       |            `files::stale` (the same ones the designer's Export uses)
 angland-build      generate(design, output) for a build.rs: rerun-if-changed, warnings to Cargo,
-      |            writes only when the output differs
+      |            writes only when the output differs; generate_with_test also writes the screen test
+angland-runtime `Reloader` (not wasm): follows a .ron file by modified time, keeps the last good
+      |            design when a save is broken; examples/live draws with it
+angland-codegen `generate_test(doc, module)` (screen_test.rs): an egui_kittest snapshot test of the
+      |            generated module; `files::write_text` / `stale_text` write and check it
 angland-codegen-check   (tests only) build.rs generates Rust for samples/ and a document of
       |            every widget into OUT_DIR, so building it compiles the output; parity.rs
       |            checks it uses the same room as `angland_runtime::show`

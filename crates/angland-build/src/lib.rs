@@ -67,6 +67,29 @@ pub fn generate(design: impl AsRef<Path>, output: impl AsRef<Path>) -> Result<()
         .map_err(Error)
 }
 
+/// Like [`generate`], and also writes an `egui_kittest` test of the screen to `tests`, for the
+/// module `output` makes (so `tests` is a module beside it: see the comment at the top of the file).
+///
+/// # Errors
+/// As [`generate`], and `tests` may not be a file Angland did not make.
+pub fn generate_with_test(
+    design: impl AsRef<Path>,
+    output: impl AsRef<Path>,
+    tests: impl AsRef<Path>,
+) -> Result<(), Error> {
+    generate(&design, &output)?;
+    let text = std::fs::read_to_string(design.as_ref())
+        .map_err(|e| Error(format!("could not read {}: {e}", design.as_ref().display())))?;
+    let doc = Document::from_ron(&text)
+        .map_err(|e| Error(format!("{}: {e}", design.as_ref().display())))?;
+    let stem = output.as_ref().file_stem().and_then(|s| s.to_str());
+    let test = angland_codegen::generate_test(&doc, stem.unwrap_or("ui"));
+    if angland_codegen::files::stale_text(tests.as_ref(), &test).is_empty() {
+        return Ok(());
+    }
+    angland_codegen::files::write_text(tests.as_ref(), &test).map_err(Error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +127,20 @@ mod tests {
         // A different design is written.
         generate(sample("controls.ron"), &out).unwrap();
         assert_ne!(std::fs::metadata(&out).unwrap().modified().unwrap(), first);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn it_writes_the_screen_test_too_and_only_when_it_changed() {
+        let dir = temp("screen-test");
+        let (out, test) = (dir.join("src/ui.rs"), dir.join("src/ui_tests.rs"));
+        generate_with_test(sample("form.ron"), &out, &test).unwrap();
+        let text = std::fs::read_to_string(&test).unwrap();
+        assert!(text.contains("use super::ui;"), "{text}");
+        let first = std::fs::metadata(&test).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        generate_with_test(sample("form.ron"), &out, &test).unwrap();
+        assert_eq!(std::fs::metadata(&test).unwrap().modified().unwrap(), first);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

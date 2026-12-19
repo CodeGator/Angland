@@ -64,6 +64,14 @@ quotes; git has those.
   the time they draw (the title bar comes from it). Images are PNG/JPEG kept in the document
   (`Document::images`), written to `images/` beside the generated code; the program installs
   `egui_extras::install_image_loaders`. Parity compares everything but pictures (decoded on a thread).
+- **Conditions (item 5, first part):** every non-floating node has `visible` and `enabled`, a `Gate`
+  (always, never, or `When(Condition{binding, test, value})`). A condition that makes no sense
+  (unknown binding, wrong test for the value, enum) counts as true and warns in generated code.
+  Hidden: nothing drawn, no room (a grid cell is not kept); disabled: `add_enabled_ui(false)`;
+  Design draws both dimmed. Still to do: repeated rows, shortcuts and tab order.
+- **Sample program:** `examples/custom-form` is a small eframe program with a form from
+  `ui/form.ron` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
+  of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
 - **Icons:** the palette (icon-only buttons, name in the hover tip) and the widget list use the
   Phosphor font (`egui-phosphor` 0.14, matches egui 0.36; `angland-app/src/icons.rs` maps Kind to
   icon). The runtime replaces egui's fonts as a whole, so the app registers the font with
@@ -81,6 +89,15 @@ quotes; git has those.
   `angland-build` (`generate(design, output)` for build.rs) writes a file under `src/`, not into OUT_DIR, because the generated file's `#![allow]` can't be
   `include!`d. The release workflow now puts `angland-cli.exe` in the portable zip (untested until
   a release). Generated files should be checked in or generated in CI; `--check` is for CI.
+- **Edit loop (roadmap 6):** `angland_runtime::Reloader` (not wasm) re-reads a .ron when its time
+  or size changes (`poll` every frame; a broken save keeps the last design and sets `error`);
+  `examples/live` uses it and draws through the runtime, so Custom widgets show as boxes there.
+  `generate_test` writes `ui_tests.rs` (CLI `--tests`, build `generate_with_test`): default
+  state, 640x480, `run_steps(6)`, `snapshot("<module>")`; needs egui_kittest 0.36 with `snapshot` and
+  `wgpu`. `examples/custom-form` has it and a saved `tests/snapshots/ui.png` (made with
+  `UPDATE_SNAPSHOTS=1` on the owner's GPU). **Not known:** whether the Windows CI runner (no GPU)
+  renders it the same; if not, loosen the threshold or skip the test in CI. The generated modules in
+  the example carry `#[rustfmt::skip]`, since build.rs rewrites them unformatted.
 - Widgets in 0.1.0 (20): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
   Progress bar, Spinner, Separator, Spacer, Custom. `samples/controls.ron` uses most of them. Not yet seen
@@ -91,9 +108,9 @@ quotes; git has those.
 - The unsaved-changes question covers New, Open and the window's close button (`Leave` in
   `app.rs`; Save waits for the save, then goes on). Not in the browser: closing the tab is unguarded
   (would need a `beforeunload` handler). Not yet seen by the owner.
-- `docs/roadmap.md` lists what to build next, in order (1 and 2 are done except as noted above;
-  next is 3, a slot for the user's own widgets).
-- More widgets: side/top/bottom panels, images, color picker, tables, tabs, menus.
+- `docs/roadmap.md` lists what to build next, in order (1, 2, 4 and 6 are done except as noted above;
+  3 and 5 are partly done, 7 and 8 not started).
+- More widgets: tables, menus.
 - An icon, and an installer if it is ever distributed.
 
 ## Decisions to keep

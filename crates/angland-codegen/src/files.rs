@@ -39,6 +39,39 @@ pub fn write(code_path: &Path, generated: &Generated) -> Result<usize, String> {
     Ok(1 + generated.fonts.len() + generated.images.len())
 }
 
+/// Writes `text` (the test, or anything else that starts with the Angland mark) to `path`, making
+/// its folder. A file there that Angland did not make is left alone.
+///
+/// # Errors
+/// A sentence saying what could not be done.
+pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
+    if let Ok(existing) = std::fs::read_to_string(path)
+        && !existing.starts_with(MARK)
+    {
+        return Err(format!(
+            "{} already exists and was not made by Angland, so it was not replaced.",
+            path.display()
+        ));
+    }
+    let fail = |path: &Path, e: std::io::Error| format!("could not write {}: {e}", path.display());
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| fail(dir, e))?;
+    }
+    std::fs::write(path, text).map_err(|e| fail(path, e))
+}
+
+/// Says whether the file at `path` is `text`, ignoring line endings: empty when it is, else one
+/// sentence.
+#[must_use]
+pub fn stale_text(path: &Path, text: &str) -> Vec<String> {
+    let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
+    match std::fs::read_to_string(path) {
+        Ok(on_disk) if same(&on_disk, text) => Vec::new(),
+        Ok(_) => vec![format!("{} is out of date", path.display())],
+        Err(_) => vec![format!("{} is missing", path.display())],
+    }
+}
+
 /// What is different between what is on disk and what [`write`] would write: one sentence for each
 /// file that is missing or out of date. Empty means it is up to date.
 ///

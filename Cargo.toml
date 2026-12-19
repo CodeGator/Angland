@@ -8,6 +8,8 @@ members = [
     "crates/angland-build",
     "crates/angland-cli",
     "crates/angland-app",
+    "examples/custom-form",
+    "examples/live",
     "xtask",
 ]
 default-members = [
@@ -30,6 +32,7 @@ rust-version = "1.100"
 angland-model = { path = "crates/angland-model" }
 angland-runtime = { path = "crates/angland-runtime" }
 angland-codegen = { path = "crates/angland-codegen" }
+angland-build = { path = "crates/angland-build" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.11"
 thiserror = "2"

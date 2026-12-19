@@ -12,12 +12,14 @@
 pub mod files;
 mod names;
 mod plan;
+mod screen_test;
 mod theme;
 mod widgets;
 
 use angland_model::{Align, Document, Flow, Layout, Node, Sides, Size};
 
 use crate::plan::Plan;
+pub use crate::screen_test::{generate_test, module_name};
 
 /// The first line of every generated file. A folder export refuses to overwrite a file that has
 /// a `ui.rs` name but not this line, in case it is someone's own.
@@ -79,7 +81,7 @@ pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
     out.line("//         // match action { ui::Action::... => ... }");
     out.line("//     }");
     out.line("");
-    out.line("#![allow(missing_docs, dead_code, unused, clippy::all, clippy::pedantic)]");
+    out.line("#![allow(missing_docs, unreachable_pub, dead_code, unused, clippy::all, clippy::pedantic)]");
     out.line("");
     out.line("use egui::{Color32, CornerRadius, Frame, Margin, Rect, Stroke, Ui};");
     out.line("");
@@ -299,8 +301,18 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
         return;
     }
 
+    // Hidden: nothing is drawn and no room is taken.
+    if let Some(visible) = plan.gate(n.id, true) {
+        out.line(&format!("if !({visible}) {{"));
+        out.line("    return Rect::NOTHING;");
+        out.line("}");
+    }
     // The wrappers, outermost first. Each is a call that takes a closure; they close in reverse.
     let mut closers: Vec<&str> = Vec::new();
+    if let Some(enabled) = plan.gate(n.id, false) {
+        out.open(&format!("ui.add_enabled_ui({enabled}, |ui| {{"));
+        closers.push("}).inner");
+    }
     if !n.style.is_default() {
         let c = |v: Option<angland_model::Rgb>| {
             v.map_or("None".to_owned(), |rgb| {
@@ -788,5 +800,42 @@ mod tests {
             g.code.contains("(no image)"),
             "a picture that is not there says so"
         );
+    }
+
+    #[test]
+    fn conditions_become_rust_and_nonsense_is_left_out_with_a_warning() {
+        use angland_model::{Condition, Gate, Test};
+        let mut doc = owned(&[("name", Kind::TextEdit), ("count", Kind::Slider)]);
+        let root = doc.root.id;
+        let when = |binding: &str, test, value: &str| {
+            Gate::When(Condition {
+                binding: binding.into(),
+                test,
+                value: value.into(),
+            })
+        };
+        let mut save = doc.create(Kind::Button);
+        save.enabled = when("name", Test::NotEmpty, "");
+        save.visible = when("count", Test::Greater, "3");
+        doc.insert(root, usize::MAX, save).unwrap();
+        let mut bad = doc.create(Kind::Label);
+        bad.visible = when("name", Test::Ticked, "");
+        bad.enabled = Gate::Never;
+        doc.insert(root, usize::MAX, bad).unwrap();
+        let g = generate(&doc, FONTS);
+        assert!(g.code.contains("ui.add_enabled_ui(!"), "{}", g.code);
+        assert!(g.code.contains(".is_empty(), |ui| {"), "{}", g.code);
+        assert!(
+            g.code.contains("if !((") && g.code.contains(" as f64) > 3.0"),
+            "{}",
+            g.code
+        );
+        assert!(
+            g.code.contains("ui.add_enabled_ui(false, |ui| {"),
+            "{}",
+            g.code
+        );
+        assert_eq!(g.warnings.len(), 1, "{:?}", g.warnings);
+        assert!(g.warnings[0].contains("is ignored"), "{:?}", g.warnings);
     }
 }

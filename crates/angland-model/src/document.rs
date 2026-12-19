@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::gate::Gate;
 use crate::layout::{Layout, Size};
 use crate::style::Style;
 use crate::theme::Theme;
@@ -78,6 +79,12 @@ pub struct Node {
     /// How it differs from the theme.
     #[serde(default, skip_serializing_if = "Style::is_default")]
     pub style: Style,
+    /// Whether the widget is shown. A hidden widget takes no room.
+    #[serde(default, skip_serializing_if = "Gate::is_default")]
+    pub visible: Gate,
+    /// Whether the widget can be used. One that cannot is drawn greyed and does nothing.
+    #[serde(default, skip_serializing_if = "Gate::is_default")]
+    pub enabled: Gate,
     /// Text shown when the pointer rests on the widget. Empty: none. Only widgets with nothing
     /// inside them show one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -175,11 +182,45 @@ impl Document {
                     ..Layout::default()
                 },
                 style: Style::default(),
+                visible: Gate::Always,
+                enabled: Gate::Always,
                 tooltip: String::new(),
                 children: Vec::new(),
             },
             next_id: 1,
         }
+    }
+
+    /// The first widget that keeps its value under `binding`.
+    #[must_use]
+    pub fn binding_node(&self, binding: &str) -> Option<&Node> {
+        let binding = binding.trim();
+        let mut found = None;
+        self.walk(|n| {
+            if found.is_none()
+                && !binding.is_empty()
+                && n.widget.binding().is_some_and(|b| b.trim() == binding)
+            {
+                found = Some(n.id);
+            }
+        });
+        found.and_then(|id| self.get(id))
+    }
+
+    /// The bindings a condition can test, each once, with the kind of value it keeps, in the
+    /// order they come in the document.
+    #[must_use]
+    pub fn testable_bindings(&self) -> Vec<(String, crate::gate::ValueKind)> {
+        let mut out: Vec<(String, crate::gate::ValueKind)> = Vec::new();
+        self.walk(|n| {
+            if let (Some(b), Some(kind)) = (n.widget.binding(), n.widget.value_kind()) {
+                let b = b.trim();
+                if !b.is_empty() && !out.iter().any(|(name, _)| name == b) {
+                    out.push((b.to_owned(), kind));
+                }
+            }
+        });
+        out
     }
 
     /// Keeps a picture in the document under a name no other picture has, and returns the name.
@@ -214,6 +255,8 @@ impl Document {
             widget: Widget::new(kind),
             layout: Layout::starting(kind),
             style: Style::default(),
+            visible: Gate::Always,
+            enabled: Gate::Always,
             tooltip: String::new(),
             children: Vec::new(),
         }
@@ -815,5 +858,25 @@ mod tests {
         assert_eq!(doc.add_image(" ", png.to_vec().into()), "Image");
         let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
         assert_eq!(back.images, doc.images);
+    }
+
+    #[test]
+    fn conditions_are_kept_in_a_file_and_the_starting_ones_are_not_written() {
+        use crate::gate::{Condition, Gate, Test};
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut b = doc.create(Kind::Button);
+        let plain = doc.to_ron().unwrap();
+        assert!(!plain.contains("visible") && !plain.contains("enabled"));
+        b.enabled = Gate::When(Condition {
+            binding: "name".into(),
+            test: Test::NotEmpty,
+            value: String::new(),
+        });
+        b.visible = Gate::Never;
+        doc.insert(root, 0, b).unwrap();
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(back.root.children[0].enabled, doc.root.children[0].enabled);
+        assert_eq!(back.root.children[0].visible, Gate::Never);
     }
 }

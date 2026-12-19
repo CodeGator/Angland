@@ -38,7 +38,7 @@ cargo xtask web                     # writes dist/web; serve that folder over HT
 | `angland-runtime` | Draws a document with egui; also finds where a dropped widget would go. |
 | `angland-codegen` | Turns a document into Rust that draws it with egui, with its state, actions and theme. |
 | `angland-codegen-check` | Tests only: builds the samples as generated Rust and compares them with the designer. |
-| `angland-cli` | `angland-cli generate design.ron -o src/ui.rs [--check]`: the same Rust, without the designer. |
+| `angland-cli` | `angland-cli generate design.ron -o src/ui.rs [--tests src/ui_tests.rs] [--check]`: the same Rust, without the designer, and optionally an `egui_kittest` snapshot test of the screen. |
 | `angland-build` | The same for a program's `build.rs`: `angland_build::generate("ui.ron", "src/ui.rs")`. |
 | `angland-app` | The designer itself (`angland` program, and the web entry point). |
 | `xtask` | `cargo xtask version`, `cargo xtask web`. |

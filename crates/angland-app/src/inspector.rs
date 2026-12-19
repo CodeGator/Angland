@@ -1,7 +1,8 @@
 //! The inspector: the selected widget's name and properties.
 
 use angland_model::{
-    Align, Border, Flow, Kind, NumberType, Prop, Sides, Size, Style, TextRole, Theme,
+    Align, Border, Condition, Flow, Gate, Kind, NumberType, Prop, Sides, Size, Style, Test,
+    TextRole, Theme, ValueKind,
 };
 use egui::{ComboBox, DragValue, Grid, Ui};
 
@@ -37,6 +38,7 @@ impl App {
         let theme = self.doc.theme.clone();
         let images: Vec<String> = self.doc.images.iter().map(|i| i.name.clone()).collect();
         let mut import_image = false;
+        let testable = self.doc.testable_bindings();
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };
@@ -184,6 +186,27 @@ impl App {
             if !images.is_empty() {
                 ui.weak(format!("Kept: {}", images.join(", ")));
             }
+        }
+
+        if !node.widget.is_floating() {
+            ui.add_space(8.0);
+            ui.separator();
+            ui.strong("Behaviour");
+            ui.weak("Hidden widgets take no room; widgets that are off are greyed. Both show, dimmed, in Design.");
+            ui.add_space(2.0);
+            Grid::new("behaviour")
+                .num_columns(2)
+                .spacing([8.0, 6.0])
+                .show(ui, |ui| {
+                    gate_row(ui, "Shown", ("visible", id.0), &mut node.visible, &testable);
+                    gate_row(
+                        ui,
+                        "Enabled",
+                        ("enabled", id.0),
+                        &mut node.enabled,
+                        &testable,
+                    );
+                });
         }
 
         ui.add_space(8.0);
@@ -396,4 +419,110 @@ fn sides_rows(ui: &mut Ui, label: &str, sides: &mut Sides) {
         field(ui, "B", &mut sides.bottom);
     });
     ui.end_row();
+}
+
+/// One row of the Behaviour section: "always", "never", or "when a value passes a test".
+fn gate_row(
+    ui: &mut Ui,
+    label: &str,
+    salt: (&str, u64),
+    gate: &mut Gate,
+    testable: &[(String, ValueKind)],
+) {
+    ui.label(label);
+    ui.vertical(|ui| {
+        let name = match gate {
+            Gate::Always => "Always",
+            Gate::Never => "Never",
+            Gate::When(_) => "When…",
+        };
+        ComboBox::from_id_salt(salt)
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(*gate == Gate::Always, "Always")
+                    .clicked()
+                {
+                    *gate = Gate::Always;
+                }
+                if ui.selectable_label(*gate == Gate::Never, "Never").clicked() {
+                    *gate = Gate::Never;
+                }
+                let when = matches!(gate, Gate::When(_));
+                if ui
+                    .add_enabled(
+                        !testable.is_empty(),
+                        egui::Button::selectable(when, "When…"),
+                    )
+                    .on_disabled_hover_text("No widget has a value to test yet")
+                    .clicked()
+                    && !when
+                    && let Some((binding, kind)) = testable.first()
+                {
+                    *gate = Gate::When(Condition {
+                        binding: binding.clone(),
+                        test: first_test(*kind),
+                        value: String::new(),
+                    });
+                }
+            });
+        let Gate::When(c) = gate else {
+            return;
+        };
+        let kind = testable
+            .iter()
+            .find(|(b, _)| *b == c.binding.trim())
+            .map(|(_, k)| *k);
+        ComboBox::from_id_salt((salt.0, salt.1, "binding"))
+            .selected_text(if c.binding.is_empty() {
+                "(a value)"
+            } else {
+                &c.binding
+            })
+            .show_ui(ui, |ui| {
+                for (binding, kind) in testable {
+                    if ui
+                        .selectable_label(c.binding == *binding, binding)
+                        .clicked()
+                    {
+                        c.binding.clone_from(binding);
+                        if !c.test.applies_to(*kind) {
+                            c.test = first_test(*kind);
+                        }
+                    }
+                }
+            });
+        match kind {
+            Some(kind) => {
+                ComboBox::from_id_salt((salt.0, salt.1, "test"))
+                    .selected_text(c.test.name())
+                    .show_ui(ui, |ui| {
+                        for test in Test::ALL.into_iter().filter(|t| t.applies_to(kind)) {
+                            ui.selectable_value(&mut c.test, test, test.name());
+                        }
+                    });
+                if c.test.needs_value() {
+                    ui.text_edit_singleline(&mut c.value);
+                    if let Err(why) = c.check(Some(kind)) {
+                        ui.colored_label(ui.visuals().warn_fg_color, why);
+                    }
+                }
+            }
+            None => {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    "No widget keeps this value, so the condition is ignored.",
+                );
+            }
+        }
+    });
+    ui.end_row();
+}
+
+/// The test a condition starts as for a value of `kind`.
+fn first_test(kind: ValueKind) -> Test {
+    Test::ALL
+        .into_iter()
+        .find(|t| t.applies_to(kind))
+        .unwrap_or_default()
 }

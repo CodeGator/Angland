@@ -5,6 +5,7 @@
 //! It is saved as RON ([`Document::to_ron`], [`Document::from_ron`]).
 
 mod document;
+mod gate;
 mod history;
 mod layout;
 mod paths;
@@ -14,6 +15,7 @@ mod widget;
 
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
 pub use document::{EmbeddedImage, image_extension};
+pub use gate::{Condition, Gate, Test, ValueKind};
 pub use history::History;
 pub use layout::{Align, Content, Layout, Sides, Size};
 pub use paths::{is_binding_path, is_function_path, is_type_path, is_variant_name};

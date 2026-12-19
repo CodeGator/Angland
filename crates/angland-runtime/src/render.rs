@@ -4,8 +4,11 @@
 //! vertical parent, and its size. What is inside them is the widget itself ([`leaf`]) or a layout
 //! ([`container`]).
 
+use std::collections::HashMap;
+
 use angland_model::{
-    Align, Document, Flow, Layout, Node, NodeId, PanelSide, Sides, Size, TextRole, Widget,
+    Align, Condition, Document, Flow, Gate, Layout, Node, NodeId, PanelSide, Sides, Size, Test,
+    TextRole, ValueKind, Widget,
 };
 use egui::{Color32, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 
@@ -39,6 +42,23 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
     );
     ui.ctx()
         .data_mut(|d| d.insert_temp(egui::Id::new("angland-images"), pictures));
+    // What each binding keeps and starts as, for the conditions that test them.
+    let mut bound: HashMap<String, Bound> = HashMap::new();
+    doc.walk(|n| {
+        if let (Some(binding), Some(kind)) = (n.widget.binding(), n.widget.value_kind())
+            && !binding.trim().is_empty()
+        {
+            bound
+                .entry(binding.trim().to_owned())
+                .or_insert_with(|| Bound {
+                    key: binding.to_owned(),
+                    kind,
+                    start: start_of(n),
+                });
+        }
+    });
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new("angland-bound"), std::sync::Arc::new(bound)));
     let style = std::sync::Arc::new(crate::theme::style_of(ui.ctx(), &doc.theme));
     ui.scope(|ui| {
         ui.set_style(style.clone());
@@ -71,8 +91,136 @@ struct Around {
     id: u64,
 }
 
-/// Draws a node, and says what space it took up, margins included.
+/// A widget a condition can test: where its value is kept, what kind it is and what it starts as
+/// (a flag as 0 or 1).
+#[derive(Clone)]
+struct Bound {
+    key: String,
+    kind: ValueKind,
+    start: f64,
+}
+
+/// What a widget's value is before it has been drawn.
+fn start_of(n: &Node) -> f64 {
+    match &n.widget {
+        Widget::Window { open, .. } | Widget::Modal { open, .. } => f64::from(u8::from(*open)),
+        Widget::Slider {
+            min, max, value, ..
+        }
+        | Widget::DragValue {
+            min, max, value, ..
+        } => {
+            let (lo, hi) = limits(*min, *max);
+            f64::from(*value).clamp(lo, hi)
+        }
+        Widget::ProgressBar { value, .. } => f64::from(*value).clamp(0.0, 1.0),
+        Widget::ComboBox {
+            options, selected, ..
+        }
+        | Widget::RadioGroup {
+            options, selected, ..
+        } => (*selected).min(options.len().saturating_sub(1)) as f64,
+        Widget::Tabs { selected, .. } => (*selected).min(n.children.len().saturating_sub(1)) as f64,
+        _ => 0.0,
+    }
+}
+
+/// Whether a condition holds now. One that makes no sense (no such value, the wrong test for it)
+/// holds, so that a mistake never hides anything.
+#[allow(clippy::float_cmp)]
+fn condition_holds(c: &Condition, ctx: &egui::Context, state: &State) -> bool {
+    let bound = ctx
+        .data(|d| {
+            d.get_temp::<std::sync::Arc<HashMap<String, Bound>>>(egui::Id::new("angland-bound"))
+        })
+        .and_then(|all| all.get(c.binding.trim()).cloned());
+    let Some(bound) = bound else {
+        return true;
+    };
+    if c.check(Some(bound.kind)).is_err() {
+        return true;
+    }
+    let values = &state.values;
+    let number = match bound.kind {
+        ValueKind::Number => values
+            .numbers
+            .get(&bound.key)
+            .copied()
+            .unwrap_or(bound.start),
+        ValueKind::Choice => values
+            .choices
+            .get(&bound.key)
+            .map_or(bound.start, |v| *v as f64),
+        _ => 0.0,
+    };
+    let wanted = c.number().unwrap_or(0.0);
+    match (bound.kind, c.test) {
+        (ValueKind::Flag, test) => {
+            let on = values
+                .flags
+                .get(&bound.key)
+                .copied()
+                .unwrap_or(bound.start != 0.0);
+            on == (test == Test::Ticked)
+        }
+        (ValueKind::Text, test) => {
+            let text = values.text.get(&bound.key).map_or("", String::as_str);
+            match test {
+                Test::Empty => text.is_empty(),
+                Test::NotEmpty => !text.is_empty(),
+                Test::Equals => text == c.value,
+                _ => text != c.value,
+            }
+        }
+        (_, Test::Equals) => number == wanted,
+        (_, Test::NotEquals) => number != wanted,
+        (_, Test::Greater) => number > wanted,
+        _ => number < wanted,
+    }
+}
+
+/// Whether a gate is open now.
+fn gate_holds(gate: &Gate, ctx: &egui::Context, state: &State) -> bool {
+    match gate {
+        Gate::Always => true,
+        Gate::Never => false,
+        Gate::When(c) => condition_holds(c, ctx, state),
+    }
+}
+
+/// Draws a node, and says what space it took up, margins included. A node that is hidden takes
+/// none, and one that is turned off is drawn greyed and does nothing. (In the designer both are
+/// drawn, dimmed, so they can still be selected.)
 fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around: Around) -> Rect {
+    if n.widget.is_floating() || (n.visible.is_default() && n.enabled.is_default()) {
+        return node_drawn(ui, n, state, options, around);
+    }
+    let visible = gate_holds(&n.visible, ui.ctx(), state);
+    let enabled = gate_holds(&n.enabled, ui.ctx(), state);
+    if options.design {
+        if visible && enabled {
+            return node_drawn(ui, n, state, options, around);
+        }
+        return ui
+            .scope(|ui| {
+                ui.set_opacity(0.4);
+                node_drawn(ui, n, state, options, around)
+            })
+            .inner;
+    }
+    if !visible {
+        return Rect::NOTHING;
+    }
+    if !enabled {
+        return ui
+            .add_enabled_ui(false, |ui| node_drawn(ui, n, state, options, around))
+            .inner;
+    }
+    node_drawn(ui, n, state, options, around)
+}
+
+/// Draws a node as it is, the conditions having been seen to.
+fn node_drawn(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around: Around) -> Rect {
     if n.widget.is_floating() && !options.design {
         // Over the rest, not in the layout: the place it was put in only says where it is in the
         // tree.
@@ -1817,5 +1965,73 @@ mod tests {
             },
         );
         assert!(design.rect_of(label_id).unwrap().min.x < 40.0);
+    }
+
+    #[test]
+    fn a_widget_is_shown_and_enabled_while_its_condition_holds() {
+        use angland_model::{Condition, Gate, Test};
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut name = doc.create(Kind::TextEdit);
+        if let Widget::TextEdit { binding, .. } = &mut name.widget {
+            *binding = "name".into();
+        }
+        let mut tick = doc.create(Kind::Checkbox);
+        if let Widget::Checkbox { binding, .. } = &mut tick.widget {
+            *binding = "more".into();
+        }
+        let save = doc.create(Kind::Button);
+        let (save_id, name_id, tick_id) = (save.id, name.id, tick.id);
+        let extra = doc.create(Kind::Label);
+        let extra_id = extra.id;
+        doc.insert(root, 0, name).unwrap();
+        doc.insert(root, 1, tick).unwrap();
+        doc.insert(root, 2, save).unwrap();
+        doc.insert(root, 3, extra).unwrap();
+        let condition = |binding: &str, test| {
+            Gate::When(Condition {
+                binding: binding.into(),
+                test,
+                value: String::new(),
+            })
+        };
+        doc.get_mut(save_id).unwrap().enabled = condition("name", Test::NotEmpty);
+        doc.get_mut(extra_id).unwrap().visible = condition("more", Test::Ticked);
+
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        let frame = |ctx: &egui::Context, state: &mut State, options: Options| {
+            for _ in 0..2 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| show(ui, &doc, state, options));
+                out.textures_delta.clear();
+            }
+        };
+        frame(&ctx, &mut state, Options::default());
+        assert!(
+            state.rect_of(extra_id).is_none(),
+            "hidden while the box is not ticked"
+        );
+        assert!(state.rect_of(save_id).is_some(), "disabled is still drawn");
+        let _ = (name_id, tick_id);
+
+        state.values.flags.insert("more".into(), true);
+        frame(&ctx, &mut state, Options::default());
+        assert!(state.rect_of(extra_id).is_some(), "shown once it is ticked");
+
+        // In the designer both are drawn whatever the values are.
+        state.values.flags.insert("more".into(), false);
+        frame(
+            &ctx,
+            &mut state,
+            Options {
+                design: true,
+                ..Options::default()
+            },
+        );
+        assert!(state.rect_of(extra_id).is_some());
     }
 }

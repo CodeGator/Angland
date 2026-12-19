@@ -1,0 +1,69 @@
+// A profile form with two controls of the program's own: a star rating and a switch. They are
+// Custom widgets: the designer draws a grey box where each goes, and the program (src/controls.rs)
+// draws the real control. Open this file in Angland (File > Open) to change the form, then
+// `cargo run -p custom-form`: the code is generated again when the program is built.
+//
+// To add another control: put a Custom widget from the palette on the form, type the path of a
+// function such as `crate::controls::my_control` in its Function property, and write that function
+// in src/controls.rs as `pub fn my_control(ui: &mut egui::Ui, profile: &mut Profile)`.
+Document(
+    version: 1,
+    root_type: "crate::Profile",
+    root: Node(
+        id: 1,
+        name: "Root",
+        widget: Vertical(spacing: 8.0),
+        layout: Layout(
+            width: Fill,
+            padding: Sides(left: 16.0, top: 16.0, right: 16.0, bottom: 16.0),
+        ),
+        children: [
+            Node(
+                id: 2,
+                name: "Heading",
+                widget: Label(text: "Your profile", role: Heading),
+            ),
+            Node(
+                id: 3,
+                name: "Name",
+                widget: TextEdit(binding: "name", hint: "Your name", multiline: false),
+                layout: Layout(width: Fill),
+            ),
+            Node(
+                id: 4,
+                name: "Rating",
+                widget: Label(text: "How much do you like it?", role: Body),
+            ),
+            Node(
+                id: 5,
+                name: "Stars",
+                widget: Custom(function: "crate::controls::star_rating"),
+                layout: Layout(height: Fixed(28.0)),
+            ),
+            Node(
+                id: 6,
+                name: "Rating slider",
+                widget: Slider(binding: "rating", min: 0.0, max: 5.0, value: 3.0, vertical: false, number: U8),
+                layout: Layout(width: Fill),
+            ),
+            Node(
+                id: 7,
+                name: "Notifications switch",
+                widget: Custom(function: "crate::controls::switch"),
+                layout: Layout(height: Fixed(24.0)),
+            ),
+            Node(
+                id: 8,
+                name: "Notifications check box",
+                widget: Checkbox(text: "Notifications (a check box on the same value)", binding: "notifications"),
+            ),
+            Node(
+                id: 9,
+                name: "Save",
+                widget: Button(text: "Save", action: "save"),
+                // Behaviour > Enabled: only once the name box has something in it.
+                enabled: When(Condition(binding: "name", test: NotEmpty)),
+            ),
+        ],
+    ),
+)

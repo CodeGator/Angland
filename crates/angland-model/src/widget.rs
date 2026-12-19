@@ -921,6 +921,26 @@ impl Widget {
         )
     }
 
+    /// What kind of value this widget keeps, for a condition to test. `None` for a widget that
+    /// keeps none, or one (a colour) that nothing can be tested against.
+    #[must_use]
+    pub fn value_kind(&self) -> Option<crate::gate::ValueKind> {
+        use crate::gate::ValueKind;
+        match self {
+            Widget::TextEdit { .. } => Some(ValueKind::Text),
+            Widget::Checkbox { .. } | Widget::Window { .. } | Widget::Modal { .. } => {
+                Some(ValueKind::Flag)
+            }
+            Widget::Slider { .. } | Widget::DragValue { .. } | Widget::ProgressBar { .. } => {
+                Some(ValueKind::Number)
+            }
+            Widget::ComboBox { .. } | Widget::RadioGroup { .. } | Widget::Tabs { .. } => {
+                Some(ValueKind::Choice)
+            }
+            _ => None,
+        }
+    }
+
     /// The name of the value this widget keeps, if it keeps one. Empty means it keeps its own.
     #[must_use]
     pub fn binding(&self) -> Option<&str> {

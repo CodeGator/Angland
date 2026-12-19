@@ -120,6 +120,26 @@ pub fn everything() -> angland_model::Document {
                     width: 1.5,
                 });
             }
+            // Conditions of every kind, true and false: a button that waits for a name, a link that
+            // is shown while a number is over a limit, a hidden separator, a check box that is
+            // switched off, and a condition about nothing (which is ignored).
+            use angland_model::{Condition, Gate, Test};
+            let when = |binding: &str, test: Test, value: &str| {
+                Gate::When(Condition {
+                    binding: binding.into(),
+                    test,
+                    value: value.into(),
+                })
+            };
+            match kind {
+                Kind::Button => node.enabled = when("user name", Test::NotEmpty, ""),
+                Kind::Hyperlink => node.visible = when("amount", Test::Greater, "-1"),
+                Kind::Separator => node.visible = Gate::Never,
+                Kind::Checkbox => node.enabled = Gate::Never,
+                Kind::Spinner => node.visible = when("amount", Test::Less, "-1"),
+                Kind::Spacer => node.enabled = when("nothing", Test::Ticked, ""),
+                _ => {}
+            }
             if kind == Kind::TextEdit {
                 node.layout.width = Size::Fill;
             }

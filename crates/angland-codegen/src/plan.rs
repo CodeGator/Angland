@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use angland_model::{
-    Document, Node, NodeId, NumberType, Widget, is_binding_path, is_function_path, is_type_path,
-    is_variant_name,
+    Condition, Document, Gate, Node, NodeId, NumberType, Test, ValueKind, Widget, is_binding_path,
+    is_function_path, is_type_path, is_variant_name,
 };
 
 use crate::names::{Unique, camel, snake};
@@ -81,6 +81,9 @@ pub(crate) struct Plan {
     enums: HashMap<NodeId, (String, Vec<String>)>,
     /// Where each widget's value is: a place in the state, or a variable of its own.
     place: HashMap<NodeId, String>,
+    /// The Rust condition for each widget's visibility (`true`) or being enabled (`false`), where
+    /// it is not simply always.
+    gates: HashMap<(NodeId, bool), String>,
     /// Each picture of the document: the file it is written to, relative to the code, and how
     /// many bytes it is.
     images: HashMap<String, (String, usize)>,
@@ -208,6 +211,7 @@ impl Plan {
             place: HashMap::new(),
             prelude: HashMap::new(),
             images: HashMap::new(),
+            gates: HashMap::new(),
         };
 
         if !doc.root_type.trim().is_empty() {
@@ -242,6 +246,7 @@ impl Plan {
         if plan.root.is_some() {
             plan.plan_paths(&all);
             plan.plan_names(&all);
+            plan.plan_gates(doc, &all);
             return plan;
         }
 
@@ -300,6 +305,7 @@ impl Plan {
         plan.fields.sort_by_key(|f| f.order);
 
         plan.plan_names(&all);
+        plan.plan_gates(doc, &all);
         plan
     }
 
@@ -481,6 +487,77 @@ impl Plan {
     /// The line that makes the variable of a widget that has no field, if it needs one.
     pub(crate) fn prelude(&self, id: NodeId) -> Option<&str> {
         self.prelude.get(&id).map(String::as_str)
+    }
+
+    /// The Rust condition under which a widget is shown (`visible`) or can be used, if it is not
+    /// always.
+    pub(crate) fn gate(&self, id: NodeId, visible: bool) -> Option<&str> {
+        self.gates.get(&(id, visible)).map(String::as_str)
+    }
+
+    /// Writes the conditions of every widget as Rust, and says about those that make no sense (they
+    /// are left out, so that a mistake never hides anything).
+    fn plan_gates(&mut self, doc: &Document, all: &[&Node]) {
+        for n in all {
+            if n.widget.is_floating() {
+                continue;
+            }
+            for (visible, gate, what) in [
+                (true, &n.visible, "visible"),
+                (false, &n.enabled, "enabled"),
+            ] {
+                let code = match gate {
+                    Gate::Always => continue,
+                    Gate::Never => Ok("false".to_owned()),
+                    Gate::When(c) => self.condition(doc, c),
+                };
+                match code {
+                    Ok(code) => {
+                        self.gates.insert((n.id, visible), code);
+                    }
+                    Err(why) => self.warnings.push(format!(
+                        "The {what} condition of \"{}\" is ignored: {why}.",
+                        n.name
+                    )),
+                }
+            }
+        }
+    }
+
+    /// A condition as a Rust expression.
+    fn condition(&self, doc: &Document, c: &Condition) -> Result<String, String> {
+        let node = doc.binding_node(&c.binding);
+        let kind = node.and_then(|n| n.widget.value_kind());
+        c.check(kind)?;
+        let (Some(node), Some(kind)) = (node, kind) else {
+            return Err("there is no such value".to_owned());
+        };
+        let place = self.place(node.id);
+        Ok(match kind {
+            ValueKind::Flag if c.test == Test::Ticked => place,
+            ValueKind::Flag => format!("!{place}"),
+            ValueKind::Text => match c.test {
+                Test::Empty => format!("{place}.is_empty()"),
+                Test::NotEmpty => format!("!{place}.is_empty()"),
+                Test::Equals => format!("{place} == {}", crate::lit(&c.value)),
+                _ => format!("{place} != {}", crate::lit(&c.value)),
+            },
+            ValueKind::Number | ValueKind::Choice => {
+                if self.enums.contains_key(&node.id) {
+                    return Err(
+                        "the value is one of the program's own enums, which a condition cannot compare"
+                            .to_owned(),
+                    );
+                }
+                let op = match c.test {
+                    Test::Equals => "==",
+                    Test::NotEquals => "!=",
+                    Test::Greater => ">",
+                    _ => "<",
+                };
+                format!("({place} as f64) {op} {:?}", c.number().unwrap_or(0.0))
+            }
+        })
     }
 
     /// Where a picture is written and how big it is, by its name.

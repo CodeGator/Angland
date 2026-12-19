@@ -3,6 +3,7 @@
 //! ```text
 //! angland-cli generate ui.ron -o src/ui.rs          write the code, and its fonts beside it
 //! angland-cli generate ui.ron -o src/ui.rs --check  say whether what is there is up to date
+//! angland-cli generate ui.ron -o src/ui.rs --tests src/ui_tests.rs   also write a screen test
 //! ```
 //!
 //! The code is the same the designer's Export makes, because both use `angland-codegen`.
@@ -23,11 +24,14 @@ const USAGE: &str = "\
 Generates Rust (for egui) from an Angland design.
 
 Usage:
-  angland-cli generate <design.ron> -o <output.rs> [--check]
+  angland-cli generate <design.ron> -o <output.rs> [--tests <tests.rs>] [--check]
   angland-cli --help | --version
 
 generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts folder beside
            it. A file there that Angland did not make is never replaced.
+--tests    Also writes an egui_kittest test of the screen to <tests.rs>, for the module <output.rs>
+           makes (they sit side by side). It needs egui_kittest 0.36 with its snapshot and wgpu
+           features as a dev-dependency.
 --check    Writes nothing. Says what is missing or out of date, and exits with 1 if anything is.
            Line endings are not compared.
 
@@ -43,6 +47,7 @@ enum Command {
     Generate {
         input: String,
         output: String,
+        tests: Option<String>,
         check: bool,
     },
 }
@@ -55,12 +60,15 @@ fn parse(args: &[String]) -> Result<Command, String> {
         Some("generate") => {}
         Some(other) => return Err(format!("unknown command \"{other}\"")),
     }
-    let (mut input, mut output, mut check) = (None, None, false);
+    let (mut input, mut output, mut tests, mut check) = (None, None, None, false);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--check" => check = true,
             "-o" | "--output" => {
                 output = Some(it.next().ok_or("-o needs a file name")?.clone());
+            }
+            "--tests" => {
+                tests = Some(it.next().ok_or("--tests needs a file name")?.clone());
             }
             flag if flag.starts_with('-') => return Err(format!("unknown option \"{flag}\"")),
             file if input.is_none() => input = Some(file.to_owned()),
@@ -70,6 +78,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(Command::Generate {
         input: input.ok_or("which design? give the .ron file")?,
         output: output.ok_or("where should the code go? give -o <output.rs>")?,
+        tests,
         check,
     })
 }
@@ -96,14 +105,16 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         Command::Generate {
             input,
             output,
+            tests,
             check,
-        } => generate(&input, &output, check, out, err),
+        } => generate(&input, &output, tests.as_deref(), check, out, err),
     }
 }
 
 fn generate(
     input: &str,
     output: &str,
+    tests: Option<&str>,
     check: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -127,8 +138,18 @@ fn generate(
         let _ = writeln!(err, "warning: {w}");
     }
     let path = Path::new(output);
+    let test = tests.map(|t| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("ui");
+        (
+            Path::new(t),
+            angland_codegen::generate_test(&doc, &angland_codegen::module_name(stem)),
+        )
+    });
     if check {
-        let problems = angland_codegen::files::stale(path, &generated);
+        let mut problems = angland_codegen::files::stale(path, &generated);
+        if let Some((test_path, text)) = &test {
+            problems.extend(angland_codegen::files::stale_text(test_path, text));
+        }
         if problems.is_empty() {
             let _ = writeln!(out, "{output} is up to date");
             return OK;
@@ -136,11 +157,21 @@ fn generate(
         for p in problems {
             let _ = writeln!(err, "{p}");
         }
-        let _ = writeln!(err, "run: angland-cli generate {input} -o {output}");
+        let again = tests.map_or(String::new(), |t| format!(" --tests {t}"));
+        let _ = writeln!(err, "run: angland-cli generate {input} -o {output}{again}");
         return STALE;
+    }
+    if let Some((test_path, text)) = &test
+        && let Err(message) = angland_codegen::files::write_text(test_path, text)
+    {
+        let _ = writeln!(err, "error: {message}");
+        return FAILED;
     }
     match angland_codegen::files::write(path, &generated) {
         Ok(files) => {
+            if let Some(t) = tests {
+                let _ = writeln!(out, "wrote {t}");
+            }
             let _ = writeln!(
                 out,
                 "wrote {output}{}",
@@ -237,6 +268,37 @@ mod tests {
         let other = sample("controls.ron");
         let (code, ..) = run_with(&["generate", &other, "-o", &output, "--check"]);
         assert_eq!(code, STALE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn it_writes_and_checks_a_screen_test_when_asked() {
+        let dir = temp("tests");
+        let (input, output, tests) = (
+            sample("form.ron"),
+            dir.join("src/main_form.rs").to_string_lossy().into_owned(),
+            dir.join("src/form_tests.rs").to_string_lossy().into_owned(),
+        );
+        let args = ["generate", &input, "-o", &output, "--tests", &tests];
+        let (code, ..) = run_with(&args);
+        assert_eq!(code, OK);
+        let text = std::fs::read_to_string(&tests).unwrap();
+        assert!(text.contains("use super::main_form;"), "{text}");
+        assert!(text.contains("harness.snapshot(\"main_form\")"), "{text}");
+
+        let check = [&args[..], &["--check"]].concat();
+        assert_eq!(run_with(&check).0, OK);
+        std::fs::write(&tests, "// Generated by Angland.\n// old\n").unwrap();
+        let (code, _, err) = run_with(&check);
+        assert_eq!(code, STALE);
+        assert!(err.contains("form_tests.rs is out of date"), "{err}");
+        assert!(err.contains("--tests"), "{err}");
+
+        // Someone's own test file is not replaced.
+        std::fs::write(&tests, "// mine\n").unwrap();
+        let (code, _, err) = run_with(&args);
+        assert_eq!(code, FAILED);
+        assert!(err.contains("not made by Angland"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
