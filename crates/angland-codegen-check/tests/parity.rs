@@ -21,7 +21,7 @@ fn document(name: &str) -> Document {
     let file = name.replace('_', "-");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
     for candidate in [name, file.as_str()] {
-        let path = dir.join(format!("{candidate}.ron"));
+        let path = dir.join(format!("{candidate}.frx"));
         if let Ok(text) = std::fs::read_to_string(path) {
             return Document::from_ron(&text).expect("a sample");
         }
@@ -139,7 +139,7 @@ fn the_generated_code_draws_what_the_designer_does() {
     }
 }
 
-/// The scenario in `samples/bindings.ron`, written the way a program would use it. If the names
+/// The scenario in `samples/bindings.frx`, written the way a program would use it. If the names
 /// or types the generator gives change, this stops compiling.
 #[test]
 fn a_program_can_use_the_bindings_of_the_bindings_sample() {

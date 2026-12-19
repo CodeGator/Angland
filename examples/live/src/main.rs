@@ -1,7 +1,7 @@
-//! A sample program that draws a design from its `.ron` file and draws it again whenever the file
+//! A sample program that draws a design from its `.frx` file and draws it again whenever the file
 //! is saved, so the designer and the program can sit side by side.
 //!
-//! Run it with `cargo run -p live -- samples/form.ron`, open the same file in the designer, change
+//! Run it with `cargo run -p live -- samples/form.frx`, open the same file in the designer, change
 //! something and save.
 //!
 //! This draws through `angland-runtime`, so Custom widgets (the program's own functions) show only
@@ -49,7 +49,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let path = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "samples/form.ron".into());
+        .unwrap_or_else(|| "samples/form.frx".into());
     let reloader = match Reloader::open(&path) {
         Ok(r) => r,
         Err(message) => {

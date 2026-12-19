@@ -36,7 +36,7 @@ quotes; git has those.
   a scope, `runtime/src/look.rs`); fill and border are the node's own (a layout paints a frame,
   buttons/inputs/sliders/combo/progress take them as body colors; Label etc. have none, inspector
   says so). Text size scales every text kind in proportion. No bold or italic (egui has no bold
-  without a bold font file). Not yet seen in the app by the owner; `samples/form.ron` uses theme and style.
+  without a bold font file). Not yet seen in the app by the owner; `samples/form.frx` uses theme and style.
 - **Rust code generation is in** (owner's choices): one `ui.rs` needing only egui 0.36, with `State`
   (a field per binding, or per widget name), `Action` (a variant per button action), `apply_theme(ctx)`
   (call every frame; fonts take a frame to arrive) and `show(ui, &mut State) -> Vec<Action>`,
@@ -51,7 +51,7 @@ quotes; git has those.
   warns. Slider/DragValue have a `number` type (f32 default; shown as whole numbers in the preview
   for integer types). Same path with two types only warns (the user's compiler will object).
   A ComboBox/RadioGroup can name an `enum_type` and a variant per item (Copy + PartialEq enum);
-  invalid names warn and fall back to a `usize`. `samples/own-types.ron` is compiled in parity.
+  invalid names warn and fall back to a `usize`. `samples/own-types.frx` is compiled in parity.
 - **Docking:** the seven panels (Palette, Widgets, Properties, Theme, Design, Preview, Code) are
   `egui_dock` 0.21 tabs (`angland-app/src/dock.rs`), all closable; View lists them with ticks to
   show or hide each, and Reset layout restores the default. The arrangement is saved in eframe's
@@ -70,7 +70,7 @@ quotes; git has those.
   Hidden: nothing drawn, no room (a grid cell is not kept); disabled: `add_enabled_ui(false)`;
   Design draws both dimmed. Still to do: repeated rows, shortcuts and tab order.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
-  `ui/form.ron` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
+  `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
 - **Icons:** the palette (icon-only buttons, name in the hover tip) and the widget list use the
   Phosphor font (`egui-phosphor` 0.14, matches egui 0.36; `angland-app/src/icons.rs` maps Kind to
@@ -81,7 +81,7 @@ quotes; git has those.
   code calls `function(ui, state)` inside the node's size (`State` is the program's own type when
   there is a root type). The designer only draws a labelled box (160x80 unless sized), so its
   Natural size is a guess. No function / a bad path: a note and a warning. Parity skips
-  `samples/custom.ron` (the look is the program's); `everything` uses a function that draws the
+  `samples/custom.frx` (the look is the program's); `everything` uses a function that draws the
   same box. Reusable components and multi-file designs are not done.
 - **`angland-cli`** (roadmap 1): `generate <ron> -o <rs> [--check]`, exit 0/1 (stale)/2. Binary
   is `angland-cli`, not `angland`, which is the designer. It needs no egui (the bundled fonts live
@@ -89,7 +89,7 @@ quotes; git has those.
   `angland-build` (`generate(design, output)` for build.rs) writes a file under `src/`, not into OUT_DIR, because the generated file's `#![allow]` can't be
   `include!`d. The release workflow now puts `angland-cli.exe` in the portable zip (untested until
   a release). Generated files should be checked in or generated in CI; `--check` is for CI.
-- **Edit loop (roadmap 6):** `angland_runtime::Reloader` (not wasm) re-reads a .ron when its time
+- **Edit loop (roadmap 6):** `angland_runtime::Reloader` (not wasm) re-reads a .frx when its time
   or size changes (`poll` every frame; a broken save keeps the last design and sets `error`);
   `examples/live` uses it and draws through the runtime, so Custom widgets show as boxes there.
   `generate_test` writes `ui_tests.rs` (CLI `--tests`, build `generate_with_test`): default
@@ -100,7 +100,7 @@ quotes; git has those.
   the example carry `#[rustfmt::skip]`, since build.rs rewrites them unformatted.
 - Widgets in 0.1.0 (20): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
-  Progress bar, Spinner, Separator, Spacer, Custom. `samples/controls.ron` uses most of them. Not yet seen
+  Progress bar, Spinner, Separator, Spacer, Custom. `samples/controls.frx` uses most of them. Not yet seen
   in the app by the owner.
 
 ## Open work
@@ -124,8 +124,8 @@ quotes; git has those.
   a permissive licence for the model and runtime crates.)
 - **egui/eframe 0.36**, edition 2024, Rust 1.100.1 pinned in CI.
 - **File format:** RON, versioned (`FORMAT_VERSION`); a newer file is refused, not half-read.
-  Files are shown with the extension `.ron` (a choice made without asking: change it if you want
-  something like `.angland`).
+  The content is RON text, but files use the extension `.frx` (the owner's choice; not `.ron`, and
+  old `.ron` files are no longer offered in the dialogs: rename them).
 - **Output:** a runtime-loaded file while designing; generated Rust code later, for the final
   result.
 - **Browser:** the whole designer runs in the browser. There, "Save" is a download and "Open" an

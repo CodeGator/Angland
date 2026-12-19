@@ -1,4 +1,4 @@
-//! The program's own controls, which `ui/form.ron` places as Custom widgets.
+//! The program's own controls, which `ui/form.frx` places as Custom widgets.
 //!
 //! Each is called as `function(ui, profile)`: `ui` is where the control goes, and `profile` is the
 //! program's own `Profile`, the same value the form's other widgets read and write.

@@ -1,6 +1,6 @@
 [package]
 name = "angland-model"
-description = "Angland's document model: the widget tree, its editing operations and the .ron file format"
+description = "Angland's document model: the widget tree, its editing operations and the .frx file format"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

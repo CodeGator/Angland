@@ -1727,7 +1727,7 @@ mod tests {
     #[test]
     fn the_alignment_sample_shows_what_it_says() {
         let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/alignment.ron");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/alignment.frx");
         let doc = Document::from_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
         let s = draw_in(&doc, Options::default(), vec2(WIDTH, 1200.0));
         let rect = |name: &str| s.rect_of(named(&doc, name)[0]).unwrap();

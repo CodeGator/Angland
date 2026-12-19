@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn a_changed_file_is_read_again_and_a_broken_one_keeps_the_last_design() {
         let dir = temp("change");
-        let path = dir.join("ui.ron");
+        let path = dir.join("ui.frx");
         std::fs::write(&path, ron("one")).unwrap();
         let mut r = Reloader::open(&path).unwrap();
         assert_eq!((r.loads(), r.check()), (1, false), "nothing changed");
@@ -179,7 +179,7 @@ mod tests {
 
         std::fs::write(&path, "not a design at all").unwrap();
         assert!(!r.check());
-        assert!(r.error().unwrap().contains("ui.ron"));
+        assert!(r.error().unwrap().contains("ui.frx"));
         assert_eq!(r.loads(), 2, "the last good design is still the one");
         assert!(!r.check(), "the same broken file is not read again");
 
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn a_file_that_is_missing_at_the_start_is_an_error_and_later_is_waited_for() {
         let dir = temp("missing");
-        let path = dir.join("ui.ron");
+        let path = dir.join("ui.frx");
         assert!(
             Reloader::open(&path)
                 .unwrap_err()

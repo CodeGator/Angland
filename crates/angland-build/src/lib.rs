@@ -1,11 +1,11 @@
-//! Generates Rust from an Angland design while a program builds, so the `.ron` file is the source
+//! Generates Rust from an Angland design while a program builds, so the `.frx` file is the source
 //! and the program is never out of step with it.
 //!
 //! In the program's `build.rs`:
 //!
 //! ```no_run
 //! fn main() {
-//!     angland_build::generate("ui/main.ron", "src/ui.rs").unwrap();
+//!     angland_build::generate("ui/main.frx", "src/ui.rs").unwrap();
 //! }
 //! ```
 //!
@@ -111,7 +111,7 @@ mod tests {
     fn it_writes_the_code_and_leaves_it_alone_when_nothing_changed() {
         let dir = temp("write");
         let out = dir.join("src/ui.rs");
-        generate(sample("form.ron"), &out).unwrap();
+        generate(sample("form.frx"), &out).unwrap();
         let first = std::fs::metadata(&out).unwrap().modified().unwrap();
         assert!(
             std::fs::read_to_string(&out)
@@ -121,11 +121,11 @@ mod tests {
 
         // Nothing changed: the file is not written again.
         std::thread::sleep(std::time::Duration::from_millis(50));
-        generate(sample("form.ron"), &out).unwrap();
+        generate(sample("form.frx"), &out).unwrap();
         assert_eq!(std::fs::metadata(&out).unwrap().modified().unwrap(), first);
 
         // A different design is written.
-        generate(sample("controls.ron"), &out).unwrap();
+        generate(sample("controls.frx"), &out).unwrap();
         assert_ne!(std::fs::metadata(&out).unwrap().modified().unwrap(), first);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -134,12 +134,12 @@ mod tests {
     fn it_writes_the_screen_test_too_and_only_when_it_changed() {
         let dir = temp("screen-test");
         let (out, test) = (dir.join("src/ui.rs"), dir.join("src/ui_tests.rs"));
-        generate_with_test(sample("form.ron"), &out, &test).unwrap();
+        generate_with_test(sample("form.frx"), &out, &test).unwrap();
         let text = std::fs::read_to_string(&test).unwrap();
         assert!(text.contains("use super::ui;"), "{text}");
         let first = std::fs::metadata(&test).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
-        generate_with_test(sample("form.ron"), &out, &test).unwrap();
+        generate_with_test(sample("form.frx"), &out, &test).unwrap();
         assert_eq!(std::fs::metadata(&test).unwrap().modified().unwrap(), first);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -147,14 +147,14 @@ mod tests {
     #[test]
     fn what_goes_wrong_is_said_in_a_sentence() {
         let dir = temp("errors");
-        let err = generate(dir.join("none.ron"), dir.join("ui.rs")).unwrap_err();
+        let err = generate(dir.join("none.frx"), dir.join("ui.rs")).unwrap_err();
         assert!(format!("{err:?}").contains("could not read"), "{err}");
 
-        std::fs::write(dir.join("bad.ron"), "nope").unwrap();
-        assert!(generate(dir.join("bad.ron"), dir.join("ui.rs")).is_err());
+        std::fs::write(dir.join("bad.frx"), "nope").unwrap();
+        assert!(generate(dir.join("bad.frx"), dir.join("ui.rs")).is_err());
 
         std::fs::write(dir.join("mine.rs"), "// mine\n").unwrap();
-        let err = generate(sample("form.ron"), dir.join("mine.rs")).unwrap_err();
+        let err = generate(sample("form.frx"), dir.join("mine.rs")).unwrap_err();
         assert!(err.to_string().contains("not made by Angland"), "{err}");
         assert_eq!(
             std::fs::read_to_string(dir.join("mine.rs")).unwrap(),

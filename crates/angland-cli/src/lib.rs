@@ -1,9 +1,9 @@
 //! Generates Rust from an Angland design without the designer, for a terminal or a build script.
 //!
 //! ```text
-//! angland-cli generate ui.ron -o src/ui.rs          write the code, and its fonts beside it
-//! angland-cli generate ui.ron -o src/ui.rs --check  say whether what is there is up to date
-//! angland-cli generate ui.ron -o src/ui.rs --tests src/ui_tests.rs   also write a screen test
+//! angland-cli generate ui.frx -o src/ui.rs          write the code, and its fonts beside it
+//! angland-cli generate ui.frx -o src/ui.rs --check  say whether what is there is up to date
+//! angland-cli generate ui.frx -o src/ui.rs --tests src/ui_tests.rs   also write a screen test
 //! ```
 //!
 //! The code is the same the designer's Export makes, because both use `angland-codegen`.
@@ -24,7 +24,7 @@ const USAGE: &str = "\
 Generates Rust (for egui) from an Angland design.
 
 Usage:
-  angland-cli generate <design.ron> -o <output.rs> [--tests <tests.rs>] [--check]
+  angland-cli generate <design.frx> -o <output.rs> [--tests <tests.rs>] [--check]
   angland-cli --help | --version
 
 generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts folder beside
@@ -76,7 +76,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
         }
     }
     Ok(Command::Generate {
-        input: input.ok_or("which design? give the .ron file")?,
+        input: input.ok_or("which design? give the .frx file")?,
         output: output.ok_or("where should the code go? give -o <output.rs>")?,
         tests,
         check,
@@ -232,10 +232,10 @@ mod tests {
         for args in [
             &["nonsense"][..],
             &["generate"],
-            &["generate", "a.ron"],
-            &["generate", "a.ron", "-o"],
-            &["generate", "a.ron", "b.ron", "-o", "x.rs"],
-            &["generate", "a.ron", "-o", "x.rs", "--wat"],
+            &["generate", "a.frx"],
+            &["generate", "a.frx", "-o"],
+            &["generate", "a.frx", "b.frx", "-o", "x.rs"],
+            &["generate", "a.frx", "-o", "x.rs", "--wat"],
         ] {
             let (code, _, err) = run_with(args);
             assert_eq!(code, FAILED, "{args:?}");
@@ -247,7 +247,7 @@ mod tests {
     fn it_generates_what_the_designer_does_and_checks_it() {
         let dir = temp("generate");
         let output = dir.join("src/ui.rs");
-        let (input, output) = (sample("form.ron"), output.to_string_lossy().into_owned());
+        let (input, output) = (sample("form.frx"), output.to_string_lossy().into_owned());
 
         // Not there yet: stale, and nothing is written by checking.
         let (code, _, err) = run_with(&["generate", &input, "-o", &output, "--check"]);
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!((code, out.contains("up to date")), (OK, true));
 
         // A different design makes it stale.
-        let other = sample("controls.ron");
+        let other = sample("controls.frx");
         let (code, ..) = run_with(&["generate", &other, "-o", &output, "--check"]);
         assert_eq!(code, STALE);
         let _ = std::fs::remove_dir_all(&dir);
@@ -275,7 +275,7 @@ mod tests {
     fn it_writes_and_checks_a_screen_test_when_asked() {
         let dir = temp("tests");
         let (input, output, tests) = (
-            sample("form.ron"),
+            sample("form.frx"),
             dir.join("src/main_form.rs").to_string_lossy().into_owned(),
             dir.join("src/form_tests.rs").to_string_lossy().into_owned(),
         );
@@ -306,7 +306,7 @@ mod tests {
     fn fonts_a_design_uses_are_written_beside_the_code() {
         let dir = temp("fonts");
         let (input, output) = (
-            sample("form.ron"),
+            sample("form.frx"),
             dir.join("ui.rs").to_string_lossy().into_owned(),
         );
         let doc = Document::from_ron(&std::fs::read_to_string(&input).unwrap()).unwrap();
@@ -327,7 +327,7 @@ mod tests {
         std::fs::write(&theirs, "// mine\n").unwrap();
         let (code, _, err) = run_with(&[
             "generate",
-            &sample("form.ron"),
+            &sample("form.frx"),
             "-o",
             &theirs.to_string_lossy(),
         ]);
@@ -335,12 +335,12 @@ mod tests {
         assert!(err.contains("not made by Angland"), "{err}");
         assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "// mine\n");
 
-        let bad = dir.join("bad.ron");
+        let bad = dir.join("bad.frx");
         std::fs::write(&bad, "not a design").unwrap();
         let (code, _, err) = run_with(&["generate", &bad.to_string_lossy(), "-o", "x.rs"]);
         assert_eq!(code, FAILED);
-        assert!(err.contains("bad.ron"), "{err}");
-        let (code, _, err) = run_with(&["generate", "/no/such.ron", "-o", "x.rs"]);
+        assert!(err.contains("bad.frx"), "{err}");
+        let (code, _, err) = run_with(&["generate", "/no/such.frx", "-o", "x.rs"]);
         assert_eq!(code, FAILED);
         assert!(err.contains("could not read"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -350,7 +350,7 @@ mod tests {
     fn warnings_about_the_design_go_to_the_error_output() {
         let (code, out, err) = run_with(&[
             "generate",
-            &sample("own-types.ron"),
+            &sample("own-types.frx"),
             "-o",
             &temp("warn").join("ui.rs").to_string_lossy(),
         ]);

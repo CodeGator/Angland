@@ -17,7 +17,7 @@ fn main() {
     let mut names = Vec::new();
     for entry in std::fs::read_dir(&samples).expect("the samples folder") {
         let path = entry.expect("an entry").path();
-        if path.extension().is_some_and(|e| e == "ron") {
+        if path.extension().is_some_and(|e| e == "frx") {
             println!("cargo:rerun-if-changed={}", path.display());
             let name = path
                 .file_stem()

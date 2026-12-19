@@ -6,7 +6,7 @@
 
 include!(concat!(env!("OUT_DIR"), "/all.rs"));
 
-/// What `samples/custom.ron` calls to draw its custom widgets: the program's own code, which here
+/// What `samples/custom.frx` calls to draw its custom widgets: the program's own code, which here
 /// reads the generated state.
 pub fn my_chart(ui: &mut egui::Ui, state: &mut custom::State) {
     ui.label(format!("{} points", state.points));
@@ -33,7 +33,7 @@ pub fn draw_custom<S>(ui: &mut egui::Ui, _state: &mut S) {
     );
 }
 
-/// An enum of the program's own, kept by a combo box in `samples/own-types.ron`.
+/// An enum of the program's own, kept by a combo box in `samples/own-types.frx`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
     #[default]
@@ -56,7 +56,7 @@ pub struct Account {
     pub subscribed: bool,
 }
 
-/// A program's own type, which `samples/own-types.ron` binds its widgets to. Its starting values
+/// A program's own type, which `samples/own-types.frx` binds its widgets to. Its starting values
 /// are the ones that sample's widgets start with, so the designer and the generated code draw the
 /// same thing.
 pub struct Settings {

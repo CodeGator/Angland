@@ -12,11 +12,11 @@ angland-codegen    generate(&Document, bundled fonts) -> Generated { code, fonts
       |            same drawing written out as Rust that needs only egui (plan.rs names things,
       |            widgets.rs writes each widget, support.rs.txt is the helper code every file
       |            carries, theme.rs writes apply_theme)
-angland-cli        generate / generate --check on a .ron file, using codegen's `files::write` and
+angland-cli        generate / generate --check on a .frx file, using codegen's `files::write` and
       |            `files::stale` (the same ones the designer's Export uses)
 angland-build      generate(design, output) for a build.rs: rerun-if-changed, warnings to Cargo,
       |            writes only when the output differs; generate_with_test also writes the screen test
-angland-runtime `Reloader` (not wasm): follows a .ron file by modified time, keeps the last good
+angland-runtime `Reloader` (not wasm): follows a .frx file by modified time, keeps the last good
       |            design when a save is broken; examples/live draws with it
 angland-codegen `generate_test(doc, module)` (screen_test.rs): an egui_kittest snapshot test of the
       |            generated module; `files::write_text` / `stale_text` write and check it

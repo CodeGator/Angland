@@ -8,7 +8,7 @@ fn the_samples_load() {
     let mut count = 0;
     for entry in std::fs::read_dir(&dir).expect("samples folder") {
         let path = entry.expect("entry").path();
-        if path.extension().is_some_and(|e| e == "ron") {
+        if path.extension().is_some_and(|e| e == "frx") {
             let text = std::fs::read_to_string(&path).expect("readable");
             Document::from_ron(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             count += 1;
@@ -21,7 +21,7 @@ fn the_samples_load() {
 /// check they really arrived.
 #[test]
 fn the_form_sample_carries_its_theme_and_style() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/form.ron");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/form.frx");
     let doc = Document::from_ron(&std::fs::read_to_string(path).expect("readable")).expect("loads");
     assert_eq!(doc.theme.rounding, 8.0);
     let mut styled = Vec::new();

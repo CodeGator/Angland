@@ -8,9 +8,9 @@ today and why it matters.
 
 *Missing:* the only way to get Rust is the designer's Export button.
 
-A Rust project wants to run `angland generate ui.ron -o src/ui.rs` from a terminal or a build
+A Rust project wants to run `angland generate ui.frx -o src/ui.rs` from a terminal or a build
 script. That needs a command-line tool, a `--check` mode that fails when the generated file is out
-of date (for CI), and a way to generate during `cargo build` so the `.ron` file is the source and
+of date (for CI), and a way to generate during `cargo build` so the `.frx` file is the source and
 no generated code is checked in.
 
 ## 2. Bind to your own types (done, enums included)
@@ -29,7 +29,7 @@ A "Custom" node that calls a function the programmer writes covers a plot, a can
 else. Reusable components and designs split over several files follow from it.
 
 *Option, not yet planned: named custom controls.* A control is declared once (name, icon, the Rust
-function, and a few typed properties, perhaps in a `.ron` registry file in the project). It then
+function, and a few typed properties, perhaps in a `.frx` registry file in the project). It then
 appears in the palette like a built-in widget, the inspector edits its properties, and generated
 code passes them to the function. The designer still draws a labelled placeholder, since it cannot
 run the program's code; drawing the real control would need a plug-in or a project-specific
@@ -51,7 +51,7 @@ which Angland's "never edit the generated file" rule rules out.
 
 ## 6. A faster edit loop (done)
 
-`angland_runtime::Reloader` follows a `.ron` file in a running program (`examples/live`), and
+`angland_runtime::Reloader` follows a `.frx` file in a running program (`examples/live`), and
 `angland-cli generate --tests` / `angland_build::generate_with_test` write an `egui_kittest`
 snapshot test for the screen. Not done: reloading generated code (it is compiled, so that needs a
 rebuild), and a test per screen of a multi-file design (item 3).

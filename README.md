@@ -4,7 +4,7 @@ A visual designer for [egui](https://github.com/emilk/egui) user interfaces, wri
 in egui. It runs as a desktop program and in a web browser.
 
 Drag widgets from the palette onto the canvas, arrange them in vertical and horizontal layouts,
-set their properties, try the result in Preview, and save it as a `.ron` file. A program can load
+set their properties, try the result in Preview, and save it as a `.frx` file. A program can load
 that file at run time with the `angland-runtime` crate, or turn the design into Rust code (Code
 view, File → Export Rust, or `angland-cli generate` from a terminal) that needs only egui. The
 generated code can keep its values in a type of your own program (see `docs/roadmap.md`).
@@ -28,7 +28,7 @@ cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock
 cargo xtask web                     # writes dist/web; serve that folder over HTTP
 ```
 
-`samples/sign-in.ron` is a small design to open.
+`samples/sign-in.frx` is a small design to open.
 
 ## Layout of the repository
 
@@ -38,8 +38,8 @@ cargo xtask web                     # writes dist/web; serve that folder over HT
 | `angland-runtime` | Draws a document with egui; also finds where a dropped widget would go. |
 | `angland-codegen` | Turns a document into Rust that draws it with egui, with its state, actions and theme. |
 | `angland-codegen-check` | Tests only: builds the samples as generated Rust and compares them with the designer. |
-| `angland-cli` | `angland-cli generate design.ron -o src/ui.rs [--tests src/ui_tests.rs] [--check]`: the same Rust, without the designer, and optionally an `egui_kittest` snapshot test of the screen. |
-| `angland-build` | The same for a program's `build.rs`: `angland_build::generate("ui.ron", "src/ui.rs")`. |
+| `angland-cli` | `angland-cli generate design.frx -o src/ui.rs [--tests src/ui_tests.rs] [--check]`: the same Rust, without the designer, and optionally an `egui_kittest` snapshot test of the screen. |
+| `angland-build` | The same for a program's `build.rs`: `angland_build::generate("ui.frx", "src/ui.rs")`. |
 | `angland-app` | The designer itself (`angland` program, and the web entry point). |
 | `xtask` | `cargo xtask version`, `cargo xtask web`. |
 

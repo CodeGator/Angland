@@ -1,4 +1,4 @@
-//! A sample program: a form designed in Angland (`ui/form.ron`), with two controls of its own.
+//! A sample program: a form designed in Angland (`ui/form.frx`), with two controls of its own.
 //!
 //! Run it with `cargo run -p custom-form`.
 

@@ -61,7 +61,7 @@ impl Files {
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         spawn(async move {
             let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter("Angland UI (*.ron)", &["ron"])
+                .add_filter("Angland UI (*.frx)", &["frx"])
                 .pick_file()
                 .await
             else {
@@ -127,7 +127,7 @@ impl Files {
         let suggested_name = suggested_name.to_owned();
         spawn(async move {
             let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter("Angland UI (*.ron)", &["ron"])
+                .add_filter("Angland UI (*.frx)", &["frx"])
                 .set_file_name(suggested_name)
                 .save_file()
                 .await

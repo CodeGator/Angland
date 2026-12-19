@@ -280,7 +280,7 @@ impl App {
     }
 
     fn save_as_text(&self, ctx: &egui::Context, text: String) {
-        let name = self.file_name.as_deref().unwrap_or("ui.ron");
+        let name = self.file_name.as_deref().unwrap_or("ui.frx");
         self.files.save_as(ctx, text, name);
     }
 
@@ -895,7 +895,7 @@ mod tests {
 
     #[test]
     fn dropping_a_third_button_into_the_sample_row() {
-        let text = include_str!("../../../samples/sign-in.ron");
+        let text = include_str!("../../../samples/sign-in.frx");
         for (label, dx) in [
             ("left of first", -20.0),
             ("between", 0.0),
@@ -1290,9 +1290,9 @@ mod tests {
     fn save_then_go_on_waits_for_the_save_and_a_cancelled_save_stays_put() {
         let (mut app, _) = app_with_row();
         let mut h = Harness::new();
-        let path = std::env::temp_dir().join(format!("angland-test-{}.ron", std::process::id()));
+        let path = std::env::temp_dir().join(format!("angland-test-{}.frx", std::process::id()));
         app.path = Some(path.clone());
-        app.file_name = Some("t.ron".into());
+        app.file_name = Some("t.frx".into());
         app.dirty = true;
         app.request(&h.ctx, Leave::New);
         // What the Save button does, without a click to aim.
