@@ -26,7 +26,8 @@ angland-codegen `generate_test(doc, module)` (screen_test.rs): an egui_kittest s
 angland-codegen-check   (tests only) build.rs generates Rust for samples/ and a document of
       |            every widget into OUT_DIR, so building it compiles the output; parity.rs
       |            checks it uses the same room as `angland_runtime::show`
-angland-app        the editor: App holds the document, history, selection and mode
+angland-app        the editor: App holds the document, selection, views and panels; `session.rs`
+      |            groups the undo history (`Edits`), the file (`FileState`) and a drag (`DragState`)
 ```
 
 The model has no egui in it, so a code generator can read the same tree without drawing anything.
@@ -53,22 +54,25 @@ from the starting layout. See "Layout rules" in HANDOFF.md for what egui can and
   preview don't touch the design. A clicked button's `action` lands in `State::fired`.
 - **Properties** (`Widget::props_mut`): each widget lists its editable properties as `Prop`s, and
   the inspector draws them; a new widget needs no inspector code, only its `props_mut` arm.
-- **Undo** (`app.rs`): every frame compares the document with the last frame's. A change starts an
+- **Undo** (`app.rs`, `session.rs`): every frame compares the document with the last frame's
+  (`Edits::baseline`). A change starts an
   edit (its "before" is kept); the edit joins the history when the pointer is up and no text box
   has focus. Undo and redo swap whole snapshots.
 - **Files** (`files.rs`): `rfd` async dialogs, run on a thread natively and as a task in the
-  browser; answers come back through a channel polled once a frame.
+  browser; answers come back through a channel polled once a frame. Reading and saving a known path run on a
+  thread too. Failures go through `App::problem` (red in the status bar until dismissed).
 
 ## Adding a widget
 
 1. `Kind` and `Widget` in `crates/angland-model/src/widget.rs`: the variant, `Kind::ALL`, `name`,
    `category` (layouts are the containers), `Widget::new`, `kind`, `props_mut`, `binding` if it
    keeps a value, and `flow` if it is a layout (row, column or grid: it decides how drops work).
-2. How it is drawn: `crates/angland-runtime/src/render.rs` (`leaf` or `container`). Drops into a
+2. How it is drawn: `crates/angland-runtime/src/render/` (`leaf.rs` for a widget with no children, `container.rs` for a
+   layout; `mod.rs` dispatches, `wrap.rs` has margin, alignment and size). Drops into a
    new kind of flow need a rule in `design.rs` (`drop_spot` and `spot_for`).
 3. The same drawing as generated code: `crates/angland-codegen/src/widgets.rs` (`body` or
    `lay_out`), and a value it keeps in `plan.rs` (`value_of`). Anything the renderer does around a
-   widget (margin, alignment, size, style) lives twice: in `render.rs` and in
+   widget (margin, alignment, size, style) lives twice: in `render/wrap.rs` and in
    `angland-codegen/src/support.rs.txt`; change both. `cargo test -p angland-codegen-check`
    compiles the output and compares it with the designer, so a mismatch fails there.
 4. A test (the model's file round trip is the pattern), and a line in the sample if it's worth it.

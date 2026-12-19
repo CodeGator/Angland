@@ -42,7 +42,7 @@ quotes; git has those.
   (call every frame; fonts take a frame to arrive) and `show(ui, &mut State) -> Vec<Action>`,
   plus the used fonts as files in `fonts/`. App: Code view, File → Export Rust (a folder; in the
   browser a zip), Copy as Rust. Export refuses to overwrite a `ui.rs` without the Angland header.
-  The renderer's wrappers are written twice (render.rs and codegen `support.rs.txt`): keep them in
+  The renderer's wrappers are written twice (`render/wrap.rs` and codegen `support.rs.txt`): keep them in
   step; `angland-codegen-check` compiles every sample and compares used room with the designer.
   Not checked: clicks, the browser zip download by hand. Not yet seen by owner.
 - **Own types (roadmap 2):** `Document::root_type` (e.g. `crate::Settings`, set in the Code view)
@@ -108,10 +108,10 @@ quotes; git has those.
 - **Limits and failures (audit, done):** `Document::from_ron` refuses a file over 64 MB, over 16 fonts, a
   font over 12 MB, or a picture over 4 MB / 8192 px a side (header read by `image_size`), and brings
   `Repeat.rows` to 1..=`Widget::MAX_ROWS` (20). A save snapshots the document (`App::saving`), so one that
-  lands after more edits leaves it dirty. Failures go through `App::problem` (red in the status bar until
-  dismissed or 10 s). The renderer's pictures and bindings are cached per document (`render.rs` `Derived`),
+  lands after more edits leaves it dirty (`App` groups its state: `edits`, `source`, `drag` in `session.rs`; `doc` stays on it). Failures go through `App::problem` (red in the status bar until
+  dismissed or 10 s). The renderer's pictures and bindings are cached per document (`render/derived.rs`),
   picture URIs carry a hash and gone ones are forgotten. The Code view shares `Arc<Generated>` and caches
-  its highlighted galley. Left alone on purpose: the per-frame `doc != baseline` compare (47 µs at 2,000
+  its highlighted galley. Left alone on purpose: the per-frame `doc != edits.baseline` compare (47 µs at 2,000
   widgets). Untested: very deep nesting in a file, fuzzed fonts, escaping of odd text in generated code.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
@@ -189,7 +189,7 @@ quotes; git has those.
 
 ## Traps
 
-- **Layout rules (`angland-runtime/src/render.rs`):** Fixed is the content size, margins and
+- **Layout rules (`angland-runtime/src/render/wrap.rs`, `container.rs`):** Fixed is the content size, margins and
   padding not counted. Fill takes the room left across a column or a row, and means Natural in a
   grid; height Fill only means something in a parent of known height. Align (centre, right) goes by
   the widget's width on the frame before (egui can't measure first), so a widget moves on its second
@@ -199,7 +199,7 @@ quotes; git has those.
   child; a child's own Align beats it). In a row, Auto across is egui's own (top, not middle: middle
   must be set); any child with an Align makes the row lay out from the top and move children by the
   remembered row height. Grid, Collapsing and ScrollArea ignore both; older Angland ignores
-  `content`. The rule lives twice (`render.rs`, codegen `support.rs.txt`); parity compares every
+  `content`. The rule lives twice (`render/`, codegen `support.rs.txt`); parity compares every
   painted position. Two Fill widgets in one row: the first takes all.
 - The canvas draws real sizes. A layout is a drop target across its parent's whole width (or height,
   in a row), worked out in `design::drop_area`, not drawn bigger: don't pad layouts to make them
