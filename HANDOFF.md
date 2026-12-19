@@ -52,6 +52,11 @@ quotes; git has those.
   for integer types). Same path with two types only warns (the user's compiler will object).
   A ComboBox/RadioGroup can name an `enum_type` and a variant per item (Copy + PartialEq enum);
   invalid names warn and fall back to a `usize`. `samples/own-types.ron` is compiled in parity.
+- **Icons:** the palette (icon-only buttons, name in the hover tip) and the widget list use the
+  Phosphor font (`egui-phosphor` 0.14, matches egui 0.36; `angland-app/src/icons.rs` maps Kind to
+  icon). The runtime replaces egui's fonts as a whole, so the app registers the font with
+  `angland_runtime::add_font_hook`; never call `set_fonts` yourself. Only the palette and the tree
+  have icons; the rest of the interface is still English words.
 - **Custom widget (roadmap 3):** a leaf that names a function (`crate::widgets::chart`); generated
   code calls `function(ui, state)` inside the node's size (`State` is the program's own type when
   there is a root type). The designer only draws a labelled box (160x80 unless sized), so its

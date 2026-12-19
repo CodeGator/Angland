@@ -9,6 +9,7 @@ mod canvas;
 mod code_ui;
 mod files;
 mod highlight;
+mod icons;
 mod inspector;
 mod palette;
 mod theme_ui;

@@ -75,15 +75,40 @@ fn signature(fonts: &[EmbeddedFont]) -> u64 {
     hash
 }
 
+/// A change the program around the designer makes to egui's fonts, such as adding an icon font.
+pub type FontHook = fn(&mut FontDefinitions);
+
+/// The id the hooks are kept under.
+fn hooks_id() -> egui::Id {
+    egui::Id::new("angland-font-hooks")
+}
+
+/// Asks that `hook` be applied whenever Angland sets egui's fonts, so that what it adds is not lost
+/// when a document's theme changes them. It is applied now, too.
+///
+/// Angland replaces egui's fonts as a whole (egui has no way to change one font), so a program
+/// that wants a font of its own beside the designer's must give it here and not to `set_fonts`.
+pub fn add_font_hook(ctx: &Context, hook: FontHook) {
+    let mut hooks: Vec<FontHook> = ctx.data(|d| d.get_temp(hooks_id())).unwrap_or_default();
+    hooks.push(hook);
+    ctx.data_mut(|d| d.insert_temp(hooks_id(), hooks));
+    ensure_fonts(ctx, &Theme::default());
+}
+
 /// Makes the fonts a theme names available to egui, if they aren't already. egui picks up new fonts
 /// on the next frame, so a font is first used a frame after it is added (see [`family_for`]).
 pub(crate) fn ensure_fonts(ctx: &Context, theme: &Theme) {
-    let wanted = signature(&theme.fonts);
+    let hooks: Vec<FontHook> = ctx.data(|d| d.get_temp(hooks_id())).unwrap_or_default();
+    let wanted = signature(&theme.fonts) ^ (hooks.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let key = egui::Id::new("angland-fonts");
     if ctx.data(|d| d.get_temp::<u64>(key)) == Some(wanted) {
         return;
     }
     let mut definitions = FontDefinitions::default();
+    // The program's own first, so that the fonts made below fall back to them as well.
+    for hook in hooks {
+        hook(&mut definitions);
+    }
     let fallbacks = |defs: &FontDefinitions, mono: bool| {
         let family = if mono {
             FontFamily::Monospace

@@ -1,7 +1,7 @@
 //! The widget tree: every widget by name, nested as in the document. It is also a place to drop
 //! onto: a new widget from the palette, or another widget of the tree to move.
 
-use angland_model::{Node, NodeId};
+use angland_model::{Kind, Node, NodeId};
 use egui::{Button, DragAndDrop, Rect, Sense, Stroke, Ui};
 
 use crate::app::{App, DropHint, Payload, View};
@@ -14,6 +14,7 @@ struct Row {
     id: NodeId,
     depth: u16,
     name: String,
+    kind: Kind,
     is_layout: bool,
 }
 
@@ -43,8 +44,11 @@ impl App {
                     let selected = self.selected == Some(row.id);
                     let response = ui.add_sized(
                         [ui.available_width(), 20.0],
-                        Button::selectable(selected, row.name.as_str())
-                            .sense(Sense::click_and_drag()),
+                        Button::selectable(
+                            selected,
+                            format!("{}  {}", crate::icons::of(row.kind), row.name),
+                        )
+                        .sense(Sense::click_and_drag()),
                     );
                     places.push((row.id, response.rect));
                     if response.clicked() {
@@ -170,6 +174,7 @@ fn collect(node: &Node, depth: u16, rows: &mut Vec<Row>) {
         id: node.id,
         depth,
         name: node.name.clone(),
+        kind: node.widget.kind(),
         is_layout: node.widget.is_container(),
     });
     for child in &node.children {

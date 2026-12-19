@@ -12,4 +12,4 @@ mod theme;
 
 pub use render::{Options, show};
 pub use state::{State, Values};
-pub use theme::{bundled_fonts, check_font, family_name, style_of};
+pub use theme::{FontHook, add_font_hook, bundled_fonts, check_font, family_name, style_of};

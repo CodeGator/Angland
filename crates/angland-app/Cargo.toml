@@ -25,6 +25,8 @@ eframe.workspace = true
 egui.workspace = true
 # Its async dialogs work natively and in the browser (where saving is a download).
 rfd = "0.15"
+# The icons of the palette and the widget list: a font, so they take the text colour.
+egui-phosphor = { version = "0.14", default-features = false, features = ["regular"] }
 # The About window's list of components (made by build.rs) and its icon.
 flate2 = "1"
 serde = { workspace = true }

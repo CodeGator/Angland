@@ -134,7 +134,11 @@ pub struct App {
 impl App {
     /// A designer with an empty document.
     #[must_use]
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // The icons of the palette and the widget list are letters of a font.
+        angland_runtime::add_font_hook(&cc.egui_ctx, |fonts| {
+            egui_phosphor::add_to_fonts(fonts, egui_phosphor::Variant::Regular);
+        });
         Self::blank()
     }
 

@@ -1,7 +1,7 @@
 //! The palette: the kinds of widget that can be added, by category.
 
 use angland_model::{Category, Kind};
-use egui::{Button, DragAndDrop, RichText, Sense, Ui};
+use egui::{Button, DragAndDrop, RichText, Sense, Ui, vec2};
 
 use crate::app::{App, Payload};
 
@@ -32,9 +32,19 @@ impl App {
     }
 
     fn palette_button(&mut self, ui: &mut Ui, kind: Kind) {
+        // The picture says what it is for anyone; the name is in the hover tip.
+        let icon = RichText::new(crate::icons::of(kind)).size(20.0);
         let response = ui
-            .add(Button::new(kind.name()).sense(Sense::click_and_drag()))
-            .on_hover_text("Click to add, or drag onto the canvas or the widget list");
+            .add(
+                Button::new(icon)
+                    .min_size(vec2(34.0, 34.0))
+                    .sense(Sense::click_and_drag()),
+            )
+            .on_hover_text(format!(
+                "{}
+Click to add, or drag onto the canvas or the widget list",
+                kind.name()
+            ));
         self.palette_rects.push((kind, response.rect));
         if response.drag_started() {
             DragAndDrop::set_payload(ui.ctx(), Payload::New(kind));
