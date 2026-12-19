@@ -16,4 +16,6 @@ mod theme;
 pub use reload::Reloader;
 pub use render::{Options, show};
 pub use state::{State, Values};
-pub use theme::{FontHook, add_font_hook, bundled_fonts, check_font, family_name, style_of};
+pub use theme::{
+    FontHook, add_font_hook, bundled_fonts, check_font, family_name, style_of, style_with_base,
+};

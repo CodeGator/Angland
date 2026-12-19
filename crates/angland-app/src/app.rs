@@ -1,7 +1,7 @@
 //! The application: its state, menus, shortcuts and the editing history.
 
 use angland_model::{Document, History, Kind, NodeId};
-use angland_runtime::{Options, State};
+use angland_runtime::State;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::files::{Event, Files};
@@ -89,7 +89,9 @@ pub struct App {
     pub(crate) palette_rects: Vec<(Kind, egui::Rect)>,
     /// Where the canvas drew each widget.
     pub(crate) design: State,
-    preview: State,
+    pub(crate) preview: State,
+    /// How the Preview tab draws: dark or light, and how big.
+    pub(crate) preview_settings: crate::preview::Settings,
     pub(crate) files: Files,
     /// The Rust made from the document, and the document it was made from.
     pub(crate) code: Option<(Document, angland_codegen::Generated)>,
@@ -127,7 +129,7 @@ impl App {
         app
     }
 
-    fn blank() -> Self {
+    pub(crate) fn blank() -> Self {
         let doc = Document::new();
         Self {
             baseline: doc.clone(),
@@ -145,6 +147,7 @@ impl App {
             files: Files::new(),
             code: None,
             file_name: None,
+            preview_settings: crate::preview::Settings::default(),
             #[cfg(not(target_arch = "wasm32"))]
             path: None,
             dirty: false,
@@ -734,18 +737,6 @@ impl App {
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
-        }
-    }
-}
-
-impl App {
-    pub(crate) fn preview_ui(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::both().show(ui, |ui| {
-            angland_runtime::show(ui, &self.doc, &mut self.preview, Options::default());
-        });
-        if let Some(last) = self.preview.fired.pop() {
-            self.preview.fired.clear();
-            self.status = format!("Action raised: {last}");
         }
     }
 }

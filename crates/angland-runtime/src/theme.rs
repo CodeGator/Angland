@@ -186,7 +186,14 @@ fn mix(from: Color32, to: Color32, amount: f32) -> Color32 {
 /// focus, and rounded corners by the theme's amount.
 #[must_use]
 pub fn style_of(ctx: &Context, theme: &Theme) -> Style {
-    let dark = theme.base == Base::Dark;
+    style_with_base(ctx, theme, theme.base)
+}
+
+/// Like [`style_of`], but dark or light as `base` says, whatever the theme's own is. The colours
+/// the theme sets itself (background, text and so on) stay as they are.
+#[must_use]
+pub fn style_with_base(ctx: &Context, theme: &Theme, base: Base) -> Style {
+    let dark = base == Base::Dark;
     let mut style = Style {
         visuals: if dark {
             Visuals::dark()

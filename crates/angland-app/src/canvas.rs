@@ -23,6 +23,7 @@ impl App {
                         Options {
                             design: true,
                             reveal: self.selected,
+                            base: None,
                         },
                     );
                 });

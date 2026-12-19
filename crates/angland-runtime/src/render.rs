@@ -23,6 +23,9 @@ pub struct Options {
     /// Draw for editing: outline layouts, give empty ones some room and keep collapsing headers
     /// open, so that each is something to aim at. Sizes stay as they will be.
     pub design: bool,
+    /// Draw dark or light whatever the document's theme says (to see how a design looks both
+    /// ways). Colours the theme sets itself stay.
+    pub base: Option<angland_model::Base>,
 }
 
 /// Draws the document into `ui`. Widgets take their values from `state` and write them back;
@@ -70,7 +73,11 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
     });
     ui.ctx()
         .data_mut(|d| d.insert_temp(egui::Id::new("angland-bound"), std::sync::Arc::new(bound)));
-    let style = std::sync::Arc::new(crate::theme::style_of(ui.ctx(), &doc.theme));
+    let style = std::sync::Arc::new(crate::theme::style_with_base(
+        ui.ctx(),
+        &doc.theme,
+        options.base.unwrap_or(doc.theme.base),
+    ));
     ui.scope(|ui| {
         ui.set_style(style.clone());
         // The ground, under everything and across the whole visible area.
@@ -2168,6 +2175,7 @@ mod tests {
             Options {
                 design: true,
                 reveal: Some(pages[1].1),
+                ..Options::default()
             },
         );
         assert!(
