@@ -396,15 +396,60 @@ impl App {
             self.add_widget_at(kind, self.doc.root.id, usize::MAX);
             return;
         }
-        let (parent, index) = match self.selected.and_then(|id| self.doc.get(id)) {
+        let (parent, index) = self.insertion_point();
+        self.add_widget_at(kind, parent, index);
+    }
+
+    /// Where something added or pasted goes: inside the selected layout, after the selected
+    /// widget, or at the end of the top layout.
+    fn insertion_point(&self) -> (NodeId, usize) {
+        match self.selected.and_then(|id| self.doc.get(id)) {
             Some(n) if n.widget.is_container() => (n.id, usize::MAX),
             Some(n) => self
                 .doc
                 .parent_of(n.id)
                 .map_or((self.doc.root.id, usize::MAX), |(p, i)| (p, i + 1)),
             None => (self.doc.root.id, usize::MAX),
+        }
+    }
+
+    /// Puts the selected widgets on the clipboard as text, to paste here or in another document.
+    pub(crate) fn copy_selection(&mut self, ctx: &egui::Context) -> bool {
+        let Some(text) = self.doc.copy_nodes(&self.selection()) else {
+            return false;
         };
-        self.add_widget_at(kind, parent, index);
+        ctx.copy_text(text);
+        let n = self.selection().len();
+        self.status = if n == 1 {
+            "Copied the widget.".into()
+        } else {
+            format!("Copied {n} widgets.")
+        };
+        true
+    }
+
+    /// Copies the selected widgets and takes them out.
+    pub(crate) fn cut_selection(&mut self, ctx: &egui::Context) {
+        if self.copy_selection(ctx) {
+            self.delete_selected();
+            self.status = "Cut to the clipboard.".into();
+        }
+    }
+
+    /// Pastes what was copied (`text`) where an added widget would go, and selects it.
+    pub(crate) fn paste_text(&mut self, text: &str) {
+        let (parent, index) = self.insertion_point();
+        match self.doc.paste(text, parent, index) {
+            Ok(ids) => {
+                self.status = if ids.len() == 1 {
+                    "Pasted the widget.".into()
+                } else {
+                    format!("Pasted {} widgets.", ids.len())
+                };
+                self.select_all_of(&ids);
+            }
+            Err(e) => self.status = format!("Could not paste: {e}"),
+        }
     }
 
     /// Puts a new widget of `kind` inside `parent` at `index`, and selects it.
@@ -508,6 +553,17 @@ impl App {
         painter.galley(at, galley, egui::Color32::PLACEHOLDER);
     }
 
+    /// What a drag that starts on `id` carries: everything selected, if `id` is one of several
+    /// selected widgets, else only `id`.
+    pub(crate) fn moved_with(&self, id: NodeId) -> Vec<NodeId> {
+        let selection = self.selection();
+        if selection.len() > 1 && selection.contains(&id) {
+            selection
+        } else {
+            vec![id]
+        }
+    }
+
     pub(crate) fn delete_selected(&mut self) {
         let top = self.doc.root.id;
         let removed = self
@@ -565,17 +621,6 @@ impl App {
         }
     }
 
-    /// What a drag that starts on `id` carries: everything selected, if `id` is one of several
-    /// selected widgets, else only `id`.
-    pub(crate) fn moved_with(&self, id: NodeId) -> Vec<NodeId> {
-        let selection = self.selection();
-        if selection.len() > 1 && selection.contains(&id) {
-            selection
-        } else {
-            vec![id]
-        }
-    }
-
     /// Notices what the frame changed in the document, and files it in the history.
     fn track_changes(&mut self, ctx: &egui::Context) {
         if self.doc != self.baseline {
@@ -622,6 +667,23 @@ impl App {
         // While a text box has the keyboard, these belong to it.
         if ctx.egui_wants_keyboard_input() {
             return;
+        }
+        // The clipboard keys arrive as events, with the text for a paste.
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                egui::Event::Copy => {
+                    self.copy_selection(ctx);
+                }
+                egui::Event::Cut => self.cut_selection(ctx),
+                egui::Event::Paste(text) if angland_model::is_clip(&text) => {
+                    self.paste_text(&text);
+                }
+                egui::Event::Paste(_) => {
+                    self.status = "The clipboard has nothing copied from Angland.".into();
+                }
+                _ => {}
+            }
         }
         if pressed(&redo) || pressed(&redo_y) {
             self.redo();
@@ -695,6 +757,26 @@ impl App {
                 }
                 ui.separator();
                 let has_selection = self.selection().iter().any(|id| *id != self.doc.root.id);
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Copy"))
+                    .clicked()
+                {
+                    self.copy_selection(&ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Cut"))
+                    .clicked()
+                {
+                    self.cut_selection(&ctx);
+                    ui.close();
+                }
+                if ui.button("Paste").clicked() {
+                    // The clipboard can only be read by asking; the text comes back as an event.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    ui.close();
+                }
+                ui.separator();
                 if ui
                     .add_enabled(has_selection, egui::Button::new("Duplicate"))
                     .clicked()
@@ -809,6 +891,27 @@ mod tests {
             }
         }
 
+        /// Runs a frame and says what the app asked to be put on the clipboard, if anything.
+        fn frame_copying(&mut self, app: &mut App, events: Vec<Event>) -> Option<String> {
+            self.time += 0.05;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let mut output = self.ctx.run_ui(input, |ui| app.show(ui));
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .commands
+                .iter()
+                .find_map(|c| match c {
+                    egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                    _ => None,
+                })
+        }
+
         fn frame(&mut self, app: &mut App, events: Vec<Event>) {
             self.time += 0.05;
             let input = RawInput {
@@ -836,6 +939,143 @@ mod tests {
                 }],
             );
         }
+    }
+
+    /// A click with `modifiers` held.
+    fn click_with(h: &mut Harness, app: &mut App, pos: Pos2, modifiers: Modifiers) {
+        h.move_to(app, pos);
+        h.frame(app, vec![Event::ModifiersChanged(modifiers)]);
+        for pressed in [true, false] {
+            h.frame(
+                app,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                }],
+            );
+        }
+        h.frame(app, vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    /// An app with a row (first) and three labels after it, drawn, and their ids.
+    fn app_with_labels() -> (
+        App,
+        angland_model::NodeId,
+        Vec<angland_model::NodeId>,
+        Harness,
+    ) {
+        let (mut app, row) = app_with_row();
+        let root = app.doc.root.id;
+        let mut labels = Vec::new();
+        for i in 0..3 {
+            let label = app.doc.create(Kind::Label);
+            labels.push(label.id);
+            app.doc.insert(root, 1 + i, label).unwrap();
+        }
+        app.baseline = app.doc.clone();
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        (app, row, labels, h)
+    }
+
+    #[test]
+    fn ctrl_click_on_the_canvas_adds_to_the_selection_and_a_plain_click_replaces_it() {
+        let (mut app, _, labels, mut h) = app_with_labels();
+        let at = |app: &App, i: usize| app.design.rect_of(labels[i]).unwrap().center();
+        let first = at(&app, 0);
+        click_with(&mut h, &mut app, first, Modifiers::NONE);
+        assert_eq!(app.selection(), vec![labels[0]]);
+        let third = at(&app, 2);
+        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
+        assert_eq!(app.selection(), vec![labels[0], labels[2]]);
+        // Ctrl again takes it out, and a plain click goes back to one.
+        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
+        assert_eq!(app.selection(), vec![labels[0]]);
+        let (second, third) = (at(&app, 1), at(&app, 2));
+        click_with(&mut h, &mut app, second, Modifiers::COMMAND);
+        click_with(&mut h, &mut app, third, Modifiers::NONE);
+        assert_eq!(app.selection(), vec![labels[2]]);
+    }
+
+    #[test]
+    fn dragging_one_of_several_selected_widgets_moves_them_all() {
+        let (mut app, row, labels, mut h) = app_with_labels();
+        app.select_all_of(&[labels[0], labels[2]]);
+        h.frame(&mut app, vec![]);
+        let from = app.design.rect_of(labels[2]).unwrap().center();
+        let row_rect = app.design.rect_of(row).unwrap();
+        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
+        drag_from(&mut h, &mut app, from, to);
+        for moved in [labels[0], labels[2]] {
+            assert_eq!(
+                app.doc.parent_of(moved).map(|p| p.0),
+                Some(row),
+                "{}",
+                app.status
+            );
+        }
+        assert_eq!(
+            app.doc.parent_of(labels[1]).map(|p| p.0),
+            Some(app.doc.root.id),
+            "the one that wasn't selected stays"
+        );
+        assert_eq!(app.selection().len(), 2, "and they stay selected");
+    }
+
+    #[test]
+    fn dragging_a_widget_that_is_not_selected_moves_only_it() {
+        let (mut app, row, labels, mut h) = app_with_labels();
+        app.select_all_of(&[labels[0], labels[1]]);
+        h.frame(&mut app, vec![]);
+        let from = app.design.rect_of(labels[2]).unwrap().center();
+        let row_rect = app.design.rect_of(row).unwrap();
+        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
+        drag_from(&mut h, &mut app, from, to);
+        assert_eq!(app.doc.parent_of(labels[2]).map(|p| p.0), Some(row));
+        assert_ne!(app.doc.parent_of(labels[0]).map(|p| p.0), Some(row));
+        assert_eq!(app.selection(), vec![labels[2]]);
+    }
+
+    #[test]
+    fn copy_and_paste_by_the_keys_work_on_all_the_selected_widgets() {
+        let (mut app, row, labels, mut h) = app_with_labels();
+        app.select_all_of(&[labels[0], labels[2]]);
+        let copied = h
+            .frame_copying(&mut app, vec![Event::Copy])
+            .expect("copied");
+        assert!(angland_model::is_clip(&copied));
+        assert!(app.status.contains("Copied 2"), "{}", app.status);
+        let before = app.doc.root.children.len();
+        // Pasted after the selected widget (the last of them is the primary).
+        h.frame(&mut app, vec![Event::Paste(copied.clone())]);
+        assert_eq!(app.doc.root.children.len(), before + 2, "{}", app.status);
+        assert_eq!(app.selection().len(), 2);
+        assert!(app.selection().iter().all(|id| !labels.contains(id)));
+        // Into a layout: select it, and they go inside.
+        app.select_only(Some(row));
+        h.frame(&mut app, vec![Event::Paste(copied)]);
+        assert_eq!(app.doc.get(row).unwrap().children.len(), 4);
+        // Something else on the clipboard is left alone and said so.
+        let count = app.doc.root.children.len();
+        h.frame(&mut app, vec![Event::Paste("just some words".into())]);
+        assert_eq!(app.doc.root.children.len(), count);
+        assert!(app.status.contains("nothing copied from Angland"));
+    }
+
+    #[test]
+    fn cut_takes_them_out_and_undo_puts_them_back_in_one_step() {
+        let (mut app, _, labels, mut h) = app_with_labels();
+        let before = app.doc.clone();
+        app.select_all_of(&[labels[0], labels[1]]);
+        let cut = h.frame_copying(&mut app, vec![Event::Cut]).expect("copied");
+        h.frame(&mut app, vec![]);
+        assert!(app.doc.get(labels[0]).is_none() && app.doc.get(labels[1]).is_none());
+        assert!(angland_model::is_clip(&cut));
+        app.undo();
+        assert_eq!(app.doc, before);
     }
 
     /// An app whose document is a row holding two buttons.
@@ -941,104 +1181,6 @@ mod tests {
             ("right of last", 40.0),
         ] {
             let mut app = App::blank();
-    /// A click with `modifiers` held.
-    fn click_with(h: &mut Harness, app: &mut App, pos: Pos2, modifiers: Modifiers) {
-        h.move_to(app, pos);
-        h.frame(app, vec![Event::ModifiersChanged(modifiers)]);
-        for pressed in [true, false] {
-            h.frame(
-                app,
-                vec![Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers,
-                }],
-            );
-        }
-        h.frame(app, vec![Event::ModifiersChanged(Modifiers::NONE)]);
-    }
-
-    /// An app with a row (first) and three labels after it, drawn, and their ids.
-    fn app_with_labels() -> (
-        App,
-        angland_model::NodeId,
-        Vec<angland_model::NodeId>,
-        Harness,
-    ) {
-        let (mut app, row) = app_with_row();
-        let root = app.doc.root.id;
-        let mut labels = Vec::new();
-        for i in 0..3 {
-            let label = app.doc.create(Kind::Label);
-            labels.push(label.id);
-            app.doc.insert(root, 1 + i, label).unwrap();
-        }
-        app.baseline = app.doc.clone();
-        let mut h = Harness::new();
-        h.frame(&mut app, vec![]);
-        h.frame(&mut app, vec![]);
-        (app, row, labels, h)
-    }
-
-    #[test]
-    fn ctrl_click_on_the_canvas_adds_to_the_selection_and_a_plain_click_replaces_it() {
-        let (mut app, _, labels, mut h) = app_with_labels();
-        let at = |app: &App, i: usize| app.design.rect_of(labels[i]).unwrap().center();
-        let first = at(&app, 0);
-        click_with(&mut h, &mut app, first, Modifiers::NONE);
-        assert_eq!(app.selection(), vec![labels[0]]);
-        let third = at(&app, 2);
-        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
-        assert_eq!(app.selection(), vec![labels[0], labels[2]]);
-        // Ctrl again takes it out, and a plain click goes back to one.
-        click_with(&mut h, &mut app, third, Modifiers::COMMAND);
-        assert_eq!(app.selection(), vec![labels[0]]);
-        let (second, third) = (at(&app, 1), at(&app, 2));
-        click_with(&mut h, &mut app, second, Modifiers::COMMAND);
-        click_with(&mut h, &mut app, third, Modifiers::NONE);
-        assert_eq!(app.selection(), vec![labels[2]]);
-    }
-
-    #[test]
-    fn dragging_one_of_several_selected_widgets_moves_them_all() {
-        let (mut app, row, labels, mut h) = app_with_labels();
-        app.select_all_of(&[labels[0], labels[2]]);
-        h.frame(&mut app, vec![]);
-        let from = app.design.rect_of(labels[2]).unwrap().center();
-        let row_rect = app.design.rect_of(row).unwrap();
-        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
-        drag_from(&mut h, &mut app, from, to);
-        for moved in [labels[0], labels[2]] {
-            assert_eq!(
-                app.doc.parent_of(moved).map(|p| p.0),
-                Some(row),
-                "{}",
-                app.status
-            );
-        }
-        assert_eq!(
-            app.doc.parent_of(labels[1]).map(|p| p.0),
-            Some(app.doc.root.id),
-            "the one that wasn't selected stays"
-        );
-        assert_eq!(app.selection().len(), 2, "and they stay selected");
-    }
-
-    #[test]
-    fn dragging_a_widget_that_is_not_selected_moves_only_it() {
-        let (mut app, row, labels, mut h) = app_with_labels();
-        app.select_all_of(&[labels[0], labels[1]]);
-        h.frame(&mut app, vec![]);
-        let from = app.design.rect_of(labels[2]).unwrap().center();
-        let row_rect = app.design.rect_of(row).unwrap();
-        let to = Pos2::new(row_rect.max.x - 10.0, row_rect.center().y);
-        drag_from(&mut h, &mut app, from, to);
-        assert_eq!(app.doc.parent_of(labels[2]).map(|p| p.0), Some(row));
-        assert_ne!(app.doc.parent_of(labels[0]).map(|p| p.0), Some(row));
-        assert_eq!(app.selection(), vec![labels[2]]);
-    }
-
             app.load(Document::from_ron(text).unwrap());
             let mut h = Harness::new();
             h.frame(&mut app, vec![]);

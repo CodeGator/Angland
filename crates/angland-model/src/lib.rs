@@ -4,6 +4,7 @@
 //! egui: the designer edits it, the runtime draws it and (later) the code generator reads it.
 //! It is saved as RON ([`Document::to_ron`], [`Document::from_ron`]).
 
+mod clip;
 mod document;
 mod gate;
 mod history;
@@ -14,6 +15,7 @@ mod style;
 mod theme;
 mod widget;
 
+pub use clip::is_clip;
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
 pub use document::{EmbeddedImage, image_extension};
 pub use gate::{Condition, Gate, Test, ValueKind};

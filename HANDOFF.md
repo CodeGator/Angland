@@ -87,6 +87,18 @@ quotes; git has those.
   key, no action, same as another) are ignored with a warning; the inspector says so as you type.
   **Tab order is left as egui has it**: the order widgets are drawn, which is the design's order
   (owner's choice; egui has no setting for it).
+- **Designer comfort (roadmap 7, all done):** Preview tab (`preview.rs`) has a Look (theme's own /
+  light / dark, `Options::base`, theme colours that are set stay) and a Size (fit, phone, tablet, laptop,
+  desktop, custom; a clipped child ui; windows and dialogs still open over the whole designer).
+  Multi-select (`selection.rs`): `selected` is the primary and `more` the rest; Ctrl/Cmd or Shift+click
+  toggles on the canvas, in the list Ctrl toggles and Shift selects a range; a selection never holds a
+  widget and something inside it, and the top layout only alone. Delete, duplicate, copy, cut and
+  dragging (`moved_with`, `Document::move_nodes`) act on all; the inspector then shows only the common
+  settings (size, margin, text, fill) and sets what changed on each; Move up/down is for one. Copy
+  and paste (`clip.rs`): text starting `// angland-clip 1` holding the widgets and their pictures (not the
+  theme); egui's Copy/Cut/Paste events, and Edit > Paste asks with `RequestPaste`; pasted after the
+  selected widget or inside the selected layout, with new ids, all or nothing. **Not tried by hand:** the
+  clipboard in a browser, and Edit > Paste.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

@@ -56,6 +56,9 @@ pub enum Error {
     /// The file parsed but does not make sense.
     #[error("the file is damaged: {0}")]
     Invalid(String),
+    /// What was pasted is not something copied from Angland, or can't be used.
+    #[error("{0}")]
+    Clip(String),
     /// An edit named a node that is not there.
     #[error("there is no such widget")]
     NoSuchNode,
@@ -145,7 +148,7 @@ impl Node {
         self.children.iter_mut().find_map(|c| c.find_mut(id))
     }
 
-    fn clamp_layouts(&mut self) {
+    pub(crate) fn clamp_layouts(&mut self) {
         self.layout.clamp();
         self.style.clamp();
         for c in &mut self.children {
@@ -378,7 +381,7 @@ impl Document {
         }
     }
 
-    fn fresh_id(&mut self) -> NodeId {
+    pub(crate) fn fresh_id(&mut self) -> NodeId {
         let id = NodeId(self.next_id);
         self.next_id += 1;
         id
@@ -468,9 +471,6 @@ impl Document {
     /// If either node is missing, the target is not a container, or the node would end up inside
     /// itself.
     pub fn move_node(&mut self, id: NodeId, new_parent: NodeId, index: usize) -> Result<(), Error> {
-        if self.get(id).is_none() || self.get(new_parent).is_none() {
-            return Err(Error::NoSuchNode);
-        }
         let (old_parent, old_index) = self.check_move(id, new_parent)?;
         let index = if old_parent == new_parent && index > old_index {
             index - 1
@@ -484,6 +484,9 @@ impl Document {
     /// Whether `id` could be moved inside `new_parent`, and if so where it is now (its parent and
     /// place). Checked before anything is taken out: a node that fails to go in would be lost.
     fn check_move(&self, id: NodeId, new_parent: NodeId) -> Result<(NodeId, usize), Error> {
+        if self.get(id).is_none() || self.get(new_parent).is_none() {
+            return Err(Error::NoSuchNode);
+        }
         if self.contains(id, new_parent) {
             return Err(Error::NotAllowed("a widget can't go inside itself"));
         }
@@ -586,7 +589,7 @@ impl Document {
         Some(new_id)
     }
 
-    fn renumber(&mut self, node: &mut Node) {
+    pub(crate) fn renumber(&mut self, node: &mut Node) {
         node.id = self.fresh_id();
         for c in &mut node.children {
             self.renumber(c);
@@ -722,9 +725,6 @@ mod tests {
     }
 
     #[test]
-    fn rows_hold_neither_rows_nor_things_that_float() {
-        let (mut doc, repeat, _, inside, _) = rows();
-    #[test]
     fn several_nodes_move_together_in_document_order() {
         let mut doc = Document::new();
         let root = doc.root.id;
@@ -763,6 +763,9 @@ mod tests {
         assert!(doc.can_move(ids[4], group_id) && !doc.can_move(panel_id, group_id));
     }
 
+    #[test]
+    fn rows_hold_neither_rows_nor_things_that_float() {
+        let (mut doc, repeat, _, inside, _) = rows();
         let root = doc.root.id;
         for kind in [Kind::Repeat, Kind::Window, Kind::Modal] {
             let node = doc.create(kind);
