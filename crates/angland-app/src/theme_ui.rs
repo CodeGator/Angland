@@ -34,19 +34,7 @@ impl App {
                 egui::color_picker::color_edit_button_srgb(ui, &mut theme.accent.0);
                 ui.end_row();
 
-                // What the base itself uses, to start a custom color from.
-                let from = if theme.base == Base::Dark {
-                    egui::Visuals::dark()
-                } else {
-                    egui::Visuals::light()
-                };
-                let rgb = |c: egui::Color32| Rgb::new(c.r(), c.g(), c.b());
-                let base = (
-                    rgb(from.panel_fill),
-                    rgb(from.window_fill),
-                    rgb(from.extreme_bg_color),
-                    rgb(from.widgets.noninteractive.fg_stroke.color),
-                );
+                let base = base_colors(theme.base);
                 optional_color(ui, "Background", &mut theme.background, base.0);
                 optional_color(ui, "Surface", &mut theme.surface, base.1);
                 optional_color(ui, "Inputs", &mut theme.input, base.2);
@@ -148,7 +136,7 @@ impl App {
 }
 
 /// A color that may be left to the base: a check box to say so, and the color if it is set.
-fn optional_color(ui: &mut Ui, label: &str, value: &mut Option<Rgb>, start: Rgb) {
+pub(crate) fn optional_color(ui: &mut Ui, label: &str, value: &mut Option<Rgb>, start: Rgb) {
     ui.label(label);
     ui.horizontal(|ui| {
         let mut custom = value.is_some();
@@ -191,5 +179,53 @@ fn size_row(ui: &mut Ui, label: &str, value: &mut f32) {
             .speed(0.25)
             .suffix(" pt"),
     );
+    ui.end_row();
+}
+
+/// What the base itself uses, to start a custom color from: background, surface, input, text and
+/// the fill of a button.
+pub(crate) fn base_colors(base: Base) -> (Rgb, Rgb, Rgb, Rgb, Rgb) {
+    let from = if base == Base::Dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    let rgb = |c: egui::Color32| Rgb::new(c.r(), c.g(), c.b());
+    (
+        rgb(from.panel_fill),
+        rgb(from.window_fill),
+        rgb(from.extreme_bg_color),
+        rgb(from.widgets.noninteractive.fg_stroke.color),
+        rgb(from.widgets.inactive.weak_bg_fill),
+    )
+}
+
+/// A number that may be left to the theme, with a check box to say so.
+pub(crate) fn optional_number(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut Option<f32>,
+    start: f32,
+    range: std::ops::RangeInclusive<f32>,
+) {
+    ui.label(label);
+    ui.horizontal(|ui| {
+        let mut own = value.is_some();
+        if ui
+            .checkbox(&mut own, "")
+            .on_hover_text("Off: from the theme or the layout around")
+            .changed()
+        {
+            *value = own.then_some(start);
+        }
+        match value {
+            Some(v) => {
+                ui.add(DragValue::new(v).range(range).speed(0.25).suffix(" pt"));
+            }
+            None => {
+                ui.weak("inherited");
+            }
+        }
+    });
     ui.end_row();
 }

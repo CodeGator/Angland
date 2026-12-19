@@ -7,12 +7,14 @@
 mod document;
 mod history;
 mod layout;
+mod style;
 mod theme;
 mod widget;
 
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
 pub use history::History;
 pub use layout::{Align, Layout, Sides, Size};
+pub use style::{Border, Style};
 pub use theme::{
     BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,
 };

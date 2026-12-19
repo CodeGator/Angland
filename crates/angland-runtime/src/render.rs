@@ -57,15 +57,35 @@ fn node(ui: &mut Ui, n: &Node, state: &mut State, options: Options, parent: Flow
     };
     let rect = margined(ui, &l, |ui| {
         aligned(ui, n, parent, |ui| {
-            if n.widget.is_container() {
-                container(ui, n, state, options, fit)
-            } else {
-                sized_leaf(ui, n, state, options, fit)
-            }
+            styled(ui, n, |ui| {
+                if n.widget.is_container() {
+                    container(ui, n, state, options, fit)
+                } else {
+                    sized_leaf(ui, n, state, options, fit)
+                }
+            })
         })
     });
     // What is cut off by a scroll area can't be pointed at, so it is not a place either.
     state.record(n.id, rect.intersect(ui.clip_rect()));
+}
+
+/// Draws a node in its own style: what it sets passes down to what is inside it, and for a widget
+/// with a body of its own (not a layout, which paints a frame) its fill and border too.
+fn styled(ui: &mut Ui, n: &Node, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    if n.style.is_default() {
+        return body(ui);
+    }
+    ui.scope(|ui| {
+        let mut style = (**ui.style()).clone();
+        crate::look::apply_inherited(&mut style, &n.style);
+        if !n.widget.is_container() {
+            crate::look::apply_body(&mut style, &n.style);
+        }
+        ui.set_style(style);
+        body(ui)
+    })
+    .inner
 }
 
 fn margin_of(sides: Sides) -> Margin {
@@ -112,9 +132,14 @@ fn aligned(ui: &mut Ui, n: &Node, parent: Flow, body: impl FnOnce(&mut Ui) -> Re
     .max(0.0);
     let rect = ui
         .with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            // No gap between the offset and the widget, but what is inside keeps its own.
+            let gap = ui.spacing().item_spacing;
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(offset);
-            body(ui)
+            ui.spacing_mut().item_spacing = gap;
+            // Only the offset runs sideways: what is aligned lays itself out as it would anywhere.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), body)
+                .inner
         })
         .inner;
     if before.is_none_or(|w| (w - rect.width()).abs() > 0.5) {
@@ -426,10 +451,11 @@ fn fit_inside(ui: &mut Ui, fit: Fit) {
 /// A layout, with its padding.
 fn container(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit) -> Rect {
     let padding = n.layout.padding;
-    let rect = if padding.is_zero() {
+    let painted = n.style.fill.is_some() || n.style.border.is_some();
+    let rect = if padding.is_zero() && !painted {
         lay_out(ui, n, state, options, fit)
     } else {
-        Frame::NONE
+        crate::look::frame_for(ui.style(), &n.style)
             .inner_margin(margin_of(padding))
             .show(ui, |ui| lay_out(ui, n, state, options, fit))
             .response
@@ -468,10 +494,13 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
             .rect
         }
         Widget::Group { spacing } => {
+            // A group's children stack, whatever way the row or column it sits in runs.
             ui.group(|ui| {
-                set_spacing(ui, *spacing);
-                fit_inside(ui, fit);
-                children(ui, n, state, options);
+                ui.vertical(|ui| {
+                    set_spacing(ui, *spacing);
+                    fit_inside(ui, fit);
+                    children(ui, n, state, options);
+                })
             })
             .response
             .rect
@@ -526,7 +555,7 @@ fn lay_out(ui: &mut Ui, n: &Node, state: &mut State, options: Options, fit: Fit)
 
 #[cfg(test)]
 mod tests {
-    use angland_model::{Document, Kind, NodeId, Sides};
+    use angland_model::{Document, Kind, NodeId, Rgb, Sides};
     use egui::{Pos2, RawInput};
 
     use super::*;
@@ -728,5 +757,101 @@ mod tests {
         let preview = draw(&doc, Options::default());
         assert!((rect(&design, row_id).width() - rect(&design, button_id).width()).abs() < 2.0);
         assert!((rect(&design, row_id).width() - rect(&preview, row_id).width()).abs() < 2.0);
+    }
+
+    #[test]
+    fn text_size_set_on_a_layout_reaches_what_is_inside_and_not_what_is_outside() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let row = doc.create(Kind::Horizontal);
+        let (inside, outside) = (doc.create(Kind::Label), doc.create(Kind::Label));
+        let (row_id, inside_id, outside_id) = (row.id, inside.id, outside.id);
+        doc.insert(root, 0, row).unwrap();
+        doc.insert(row_id, 0, inside).unwrap();
+        doc.insert(root, 1, outside).unwrap();
+        let before = draw(&doc, Options::default());
+        doc.get_mut(row_id).unwrap().style.text_size = Some(28.0);
+        let after = draw(&doc, Options::default());
+        let h = |s: &State, id| s.rect_of(id).unwrap().height();
+        assert!(h(&after, inside_id) > h(&before, inside_id) * 1.5);
+        assert!((h(&after, outside_id) - h(&before, outside_id)).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_filled_layout_keeps_its_size_and_still_draws() {
+        let (mut doc, id) = one(Kind::Group, |_| {});
+        let plain = draw(&doc, Options::default()).rect_of(id).unwrap();
+        doc.get_mut(id).unwrap().style.fill = Some(angland_model::Rgb::new(10, 80, 10));
+        let filled = draw(&doc, Options::default());
+        assert!(filled.rect_of(id).is_some());
+        let rect = filled.rect_of(id).unwrap();
+        assert!((rect.width() - plain.width()).abs() < 1.0);
+    }
+
+    #[test]
+    fn every_kind_draws_with_every_style_set() {
+        for kind in Kind::ALL {
+            let (mut doc, id) = one(kind, |_| {});
+            doc.get_mut(id).unwrap().style = angland_model::Style {
+                text_color: Some(angland_model::Rgb::new(200, 100, 50)),
+                text_size: Some(20.0),
+                rounding: Some(14.0),
+                fill: Some(angland_model::Rgb::new(30, 60, 90)),
+                border: Some(angland_model::Border {
+                    color: Rgb::new(255, 255, 0),
+                    width: 2.0,
+                }),
+            };
+            for design in [true, false] {
+                let state = draw(&doc, Options { design });
+                assert!(state.rect_of(id).is_some(), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_centred_row_keeps_the_gap_between_its_children() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut row = doc.create(Kind::Horizontal);
+        row.layout.align = angland_model::Align::Center;
+        let (a, b) = (doc.create(Kind::Button), doc.create(Kind::Button));
+        let (row_id, a_id, b_id) = (row.id, a.id, b.id);
+        doc.insert(root, 0, row).unwrap();
+        doc.insert(row_id, 0, a).unwrap();
+        doc.insert(row_id, 1, b).unwrap();
+        doc.theme.item_spacing = 12.0;
+        let s = draw(&doc, Options::default());
+        let gap = s.rect_of(b_id).unwrap().min.x - s.rect_of(a_id).unwrap().max.x;
+        assert!((gap - 12.0).abs() < 1.0, "gap was {gap}");
+    }
+
+    #[test]
+    fn a_group_stacks_its_children_even_when_centred_or_in_a_row() {
+        for in_row in [false, true] {
+            let mut doc = Document::new();
+            let root = doc.root.id;
+            let mut group = doc.create(Kind::Group);
+            group.layout.align = angland_model::Align::Center;
+            let (a, b) = (doc.create(Kind::Label), doc.create(Kind::Label));
+            let (group_id, a_id, b_id) = (group.id, a.id, b.id);
+            let parent = if in_row {
+                let row = doc.create(Kind::Horizontal);
+                let row_id = row.id;
+                doc.insert(root, 0, row).unwrap();
+                row_id
+            } else {
+                root
+            };
+            doc.insert(parent, 0, group).unwrap();
+            doc.insert(group_id, 0, a).unwrap();
+            doc.insert(group_id, 1, b).unwrap();
+            let s = draw(&doc, Options::default());
+            let (ra, rb) = (s.rect_of(a_id).unwrap(), s.rect_of(b_id).unwrap());
+            assert!(
+                rb.min.y >= ra.max.y - 0.5,
+                "in a row: {in_row}; {ra:?} {rb:?}"
+            );
+        }
     }
 }

@@ -1,5 +1,9 @@
 Document(
     version: 1,
+    theme: Theme(
+        accent: "#2f6fd6",
+        rounding: 8.0,
+    ),
     root: Node(
         id: 0,
         name: "Root",
@@ -160,6 +164,10 @@ Document(
                                 ),
                                 layout: Layout(
                                     width: Fixed(110.0),
+                                ),
+                                style: Style(
+                                    text_color: "#ffffff",
+                                    fill: "#2f6fd6",
                                 ),
                             ),
                         ],

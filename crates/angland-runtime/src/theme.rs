@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use angland_model::{BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, Rgb, Theme};
 use egui::epaint::text::{FontData, FontDefinitions, FontFamily};
-use egui::{Color32, Context, CornerRadius, FontId, Stroke, Style, TextStyle, Visuals, vec2};
+use egui::{Color32, Context, FontId, Stroke, Style, TextStyle, Visuals, vec2};
 use skrifa::MetadataProvider as _;
 use skrifa::string::StringId;
 
@@ -224,8 +224,7 @@ pub fn style_of(ctx: &Context, theme: &Theme) -> Style {
     }
 
     // Shape.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=32
-    let radius = CornerRadius::same(theme.rounding.round().clamp(0.0, 32.0) as u8);
+    let radius = crate::look::radius(theme.rounding);
     for state in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -263,7 +262,7 @@ pub fn style_of(ctx: &Context, theme: &Theme) -> Style {
 #[cfg(test)]
 mod tests {
     use angland_model::{Document, Kind, NodeId, TextRole, Widget};
-    use egui::{Pos2, RawInput, Rect};
+    use egui::{CornerRadius, Pos2, RawInput, Rect};
 
     use super::*;
     use crate::{Options, State, show};

@@ -31,8 +31,12 @@ quotes; git has those.
   and JetBrains Mono are bundled (OFL, `angland-runtime/fonts/`); imported .ttf/.otf are embedded in
   the file as base64 (checked with skrifa; 12 MB cap). Traps: egui panics on an unbound named font
   family, so `family_for` falls back until egui has it (a frame after `set_fonts`); fonts are
-  global to egui, the style is not. Step 3 (per-widget text color, fill, stroke, rounding,
-  cascading) is next. Not yet seen in the app by the owner; samples don't carry a theme yet.
+  global to egui, the style is not. Step 3 is in: each node has a `Style` (`angland-model/src/style.rs`,
+  all optional): text color, text size, rounding pass down to children (it is just egui's style in
+  a scope, `runtime/src/look.rs`); fill and border are the node's own (a layout paints a frame,
+  buttons/inputs/sliders/combo/progress take them as body colors; Label etc. have none, inspector
+  says so). Text size scales every text kind in proportion. No bold or italic (egui has no bold
+  without a bold font file). Not yet seen in the app by the owner; `samples/form.ron` uses theme and style.
 - Widgets in 0.1.0 (19): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Scroll
   area; Label, Button, Text edit, Check box, Hyperlink; Slider, Drag value, Combo box, Radio group;
   Progress bar, Spinner, Separator, Spacer. `samples/controls.ron` uses most of them. Not yet seen

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::layout::{Layout, Size};
+use crate::style::Style;
 use crate::theme::Theme;
 use crate::widget::{Kind, Widget};
 
@@ -51,6 +52,9 @@ pub struct Node {
     /// How it is sized and placed in its parent.
     #[serde(default, skip_serializing_if = "Layout::is_default")]
     pub layout: Layout,
+    /// How it differs from the theme.
+    #[serde(default, skip_serializing_if = "Style::is_default")]
+    pub style: Style,
     /// The nodes inside this one. Only containers have any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
@@ -73,6 +77,7 @@ impl Node {
 
     fn clamp_layouts(&mut self) {
         self.layout.clamp();
+        self.style.clamp();
         for c in &mut self.children {
             c.clamp_layouts();
         }
@@ -121,6 +126,7 @@ impl Document {
                     width: Size::Fill,
                     ..Layout::default()
                 },
+                style: Style::default(),
                 children: Vec::new(),
             },
             next_id: 1,
@@ -134,6 +140,7 @@ impl Document {
             name: self.unique_name(kind),
             widget: Widget::new(kind),
             layout: Layout::starting(kind),
+            style: Style::default(),
             children: Vec::new(),
         }
     }
@@ -470,6 +477,28 @@ mod tests {
             crate::Widget::Horizontal { spacing } => assert_eq!(spacing, Some(8.0)),
             _ => panic!("not a row"),
         }
+    }
+
+    #[test]
+    fn styles_are_saved_only_when_set_and_come_back() {
+        use crate::style::Border;
+        use crate::theme::Rgb;
+        let (mut doc, label, ..) = sample();
+        assert!(!doc.to_ron().unwrap().contains("style"));
+        let s = &mut doc.get_mut(label).unwrap().style;
+        s.text_color = Some(Rgb::new(255, 0, 0));
+        s.text_size = Some(30.0);
+        s.border = Some(Border {
+            color: Rgb::new(0, 255, 0),
+            width: 2.0,
+        });
+        let text = doc.to_ron().unwrap();
+        assert_eq!(text.matches("style:").count(), 1, "{text}");
+        let back = Document::from_ron(&text).unwrap();
+        assert_eq!(
+            back.get(label).unwrap().style,
+            doc.get(label).unwrap().style
+        );
     }
 
     #[test]

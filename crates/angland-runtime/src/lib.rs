@@ -5,6 +5,7 @@
 //! each widget ended up, to select it and to find where a dropped widget would go ([`design`]).
 
 pub mod design;
+mod look;
 mod render;
 mod state;
 mod theme;

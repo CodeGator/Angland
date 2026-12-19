@@ -1,9 +1,10 @@
 //! The inspector: the selected widget's name and properties.
 
-use angland_model::{Align, Flow, Prop, Sides, Size, TextRole};
+use angland_model::{Align, Border, Flow, Prop, Sides, Size, Style, TextRole, Theme};
 use egui::{ComboBox, DragValue, Grid, Ui};
 
 use crate::app::App;
+use crate::theme_ui::{base_colors, optional_color, optional_number};
 
 impl App {
     /// Edits the selected widget.
@@ -22,6 +23,7 @@ impl App {
             .and_then(|(parent, _)| self.doc.get(parent))
             .and_then(|p| p.widget.flow());
         let theme_spacing = self.doc.theme.item_spacing;
+        let theme = self.doc.theme.clone();
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };
@@ -152,6 +154,68 @@ impl App {
             });
         if parent_flow == Some(Flow::Grid) {
             ui.weak("In a grid, Fill is the same as Natural.");
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.strong("Style");
+        ui.weak("Over the theme. Text and corners pass down to what is inside.");
+        ui.add_space(2.0);
+        let has_body = node.widget.kind().has_body();
+        let (.., text, fill) = base_colors(theme.base);
+        Grid::new("style")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                optional_color(ui, "Text color", &mut node.style.text_color, text);
+                optional_number(
+                    ui,
+                    "Text size",
+                    &mut node.style.text_size,
+                    theme.text.body,
+                    Theme::TEXT_RANGE.0..=Theme::TEXT_RANGE.1,
+                );
+                optional_number(
+                    ui,
+                    "Corners",
+                    &mut node.style.rounding,
+                    theme.rounding,
+                    0.0..=Style::ROUNDING_MAX,
+                );
+                if has_body {
+                    optional_color(ui, "Fill", &mut node.style.fill, fill);
+                    ui.label("Border");
+                    ui.horizontal(|ui| {
+                        let mut on = node.style.border.is_some();
+                        if ui.checkbox(&mut on, "").changed() {
+                            node.style.border = on.then_some(Border {
+                                color: theme.accent,
+                                width: 1.0,
+                            });
+                        }
+                        match &mut node.style.border {
+                            Some(b) => {
+                                egui::color_picker::color_edit_button_srgb(ui, &mut b.color.0);
+                                ui.add(
+                                    DragValue::new(&mut b.width)
+                                        .range(0.0..=Style::BORDER_MAX)
+                                        .speed(0.1)
+                                        .suffix(" pt"),
+                                );
+                            }
+                            None => {
+                                ui.weak("none");
+                            }
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        if !has_body {
+            ui.weak("This widget has no body to fill or outline.");
+        }
+        if !node.style.is_default() && ui.small_button("Clear style").clicked() {
+            node.style = Style::default();
         }
 
         ui.add_space(8.0);
