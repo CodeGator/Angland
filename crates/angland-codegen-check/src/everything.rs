@@ -236,3 +236,67 @@ pub fn plain() -> angland_model::Document {
     doc.insert(root, 1, button).unwrap();
     doc
 }
+
+/// A document of every widget whose every text (names, captions, hints, tooltips, items, bindings,
+/// actions) is something that would break generated code if it were pasted in unescaped: quotes,
+/// backslashes, braces, comment marks, code, and text that is not English.
+pub fn hostile() -> angland_model::Document {
+    use angland_model::{Document, Kind, Prop};
+
+    const NASTY: [&str; 12] = [
+        "quote \" and \\ backslash",
+        "{} {0} {name} {{}} %s %d",
+        "line one\nline two\ttab",
+        "*/ /* // end of comment",
+        "\"); std::process::exit(1); //",
+        "'a' '\\'' '",
+        "}\n}\nfn evil() {}\n//",
+        "r#\"raw\"# and r\"raw\"",
+        "ünï 日本語 😀 \u{202e}rtl",
+        "$crate ${x} #[derive(Debug)] <script>",
+        "\\u{41} \\x41 \\n \\\\\\\\ \\",
+        "",
+    ];
+    let mut doc = Document::new();
+    let root = doc.root.id;
+    let mut n = 0;
+    let mut next = || {
+        n += 1;
+        NASTY[n % NASTY.len()].to_owned()
+    };
+    // Rows need a type of the program's to be drawn, and a custom widget its function, so the
+    // designer and generated code are meant to differ for them; their names are checked elsewhere.
+    let kinds = Kind::ALL
+        .into_iter()
+        .filter(|k| !matches!(k, Kind::Repeat | Kind::Custom));
+    for (at, kind) in kinds.enumerate() {
+        let mut node = doc.create(kind);
+        node.name = next();
+        node.tooltip = next();
+        for prop in node.widget.props_mut() {
+            match prop {
+                Prop::Text { value, .. } => *value = next(),
+                Prop::Lines { value, .. } => {
+                    *value = NASTY.iter().map(|s| (*s).to_owned()).collect()
+                }
+                _ => {}
+            }
+        }
+        let id = node.id;
+        doc.insert(root, at, node).unwrap();
+        if kind.is_container() {
+            for (i, inner) in [Kind::Label, Kind::Button].into_iter().enumerate() {
+                let mut child = doc.create(inner);
+                child.name = next();
+                child.tooltip = next();
+                for prop in child.widget.props_mut() {
+                    if let Prop::Text { value, .. } = prop {
+                        *value = next();
+                    }
+                }
+                doc.insert(id, i, child).unwrap();
+            }
+        }
+    }
+    doc
+}

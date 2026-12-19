@@ -41,6 +41,8 @@ fn main() {
     names.push("plain".to_owned());
     write(&out_dir, "images", &everything::images());
     names.push("images".to_owned());
+    write(&out_dir, "hostile", &everything::hostile());
+    names.push("hostile".to_owned());
 
     let mut all = String::new();
     for name in &names {

@@ -41,7 +41,52 @@ pub fn check_font(data: &[u8]) -> Result<(), String> {
     if font.charmap().mappings().next().is_none() {
         return Err("the font has no characters".into());
     }
+    // The size every measurement is a fraction of; text is scaled by dividing by it.
+    let units = skrifa::raw::TableProvider::head(&font)
+        .map(|head| head.units_per_em())
+        .map_err(|_| "the font has no head table".to_owned())?;
+    if !(16..=16384).contains(&units) {
+        return Err("the font does not say how big its units are".into());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if !shapes_can_be_read(data) {
+        return Err("the shapes of the characters are damaged".into());
+    }
     Ok(())
+}
+
+/// Whether every glyph's outline can be read without the reader giving up. A font whose directory
+/// is whole can still have glyph data that sends the reader's own code out of bounds, which would
+/// take the program down when the text is drawn; drawing them all once here finds that where it
+/// can be said.
+///
+/// Not on the web, where a panic cannot be caught: a damaged font there is not found this way.
+#[cfg(not(target_arch = "wasm32"))]
+fn shapes_can_be_read(data: &[u8]) -> bool {
+    use skrifa::instance::{LocationRef, Size};
+    use skrifa::outline::{DrawSettings, OutlinePen};
+
+    struct Nothing;
+    impl OutlinePen for Nothing {
+        fn move_to(&mut self, _: f32, _: f32) {}
+        fn line_to(&mut self, _: f32, _: f32) {}
+        fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+        fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+        fn close(&mut self) {}
+    }
+    std::panic::catch_unwind(|| {
+        let Ok(font) = skrifa::FontRef::new(data) else {
+            return;
+        };
+        for (_, glyph) in font.outline_glyphs().iter() {
+            // An error is a glyph the reader refuses, and egui leaves it out; only a panic is bad.
+            let _ = glyph.draw(
+                DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                &mut Nothing,
+            );
+        }
+    })
+    .is_ok()
 }
 
 /// The family name written inside a font file, to name an imported font after.
@@ -518,5 +563,75 @@ mod tests {
             *spacing = Some(30.0);
         }
         assert!((gap(&doc) - 30.0).abs() < 1.0, "the layout's own wins");
+    }
+
+    /// `data` with the contents of the table at `table` filled by `fill`, its directory untouched,
+    /// so that the font still looks whole to anything that reads only the directory.
+    fn with_table_spoiled(data: &[u8], table: usize, fill: u8) -> (Vec<u8>, String) {
+        let font = skrifa::FontRef::new(data).expect("a font");
+        let record = &font.table_directory.table_records()[table];
+        let (start, len) = (record.offset() as usize, record.length() as usize);
+        let tag = record.tag().to_string();
+        let mut spoiled = data.to_vec();
+        let mut noise: u32 = 0x1234_5678 ^ table as u32;
+        for (i, byte) in spoiled[start..start + len].iter_mut().enumerate() {
+            *byte = match fill {
+                // Noise: a different byte each time, from a fixed start so it can be repeated.
+                0 => {
+                    noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (noise >> 24) as u8
+                }
+                // A table that is the right size and says nothing but extremes.
+                1 => 0xFF,
+                2 => 0x00,
+                _ => (i % 251) as u8,
+            };
+        }
+        (spoiled, tag)
+    }
+
+    #[test]
+    fn a_font_with_a_good_directory_and_spoiled_tables_never_takes_the_program_down() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        let mut crashed = Vec::new();
+        let mut refused = 0;
+        let mut tried = 0;
+        for (name, good) in bundled_fonts() {
+            let tables = skrifa::FontRef::new(good)
+                .expect("a font")
+                .table_directory
+                .table_records()
+                .len();
+            for table in 0..tables {
+                for fill in 0..4 {
+                    let (spoiled, tag) = with_table_spoiled(good, table, fill);
+                    tried += 1;
+                    // What the designer does with a font it is given: check it, and only then
+                    // keep it in the document and draw with it.
+                    if check_font(&spoiled).is_err() {
+                        refused += 1;
+                        continue;
+                    }
+                    let (mut doc, _) = with_label(TextRole::Body);
+                    let kept = doc.theme.add_font("Spoiled", spoiled.into());
+                    doc.theme.text_font = kept;
+                    let drawn = catch_unwind(AssertUnwindSafe(|| draw(&Context::default(), &doc)));
+                    if drawn.is_err() {
+                        crashed.push(format!("{name}: table {tag}, filled {fill}"));
+                    }
+                }
+            }
+        }
+        eprintln!("{tried} spoiled fonts: {refused} refused by check_font, the rest drawn");
+        assert!(
+            crashed.is_empty(),
+            "drawing with these fonts panicked even though check_font let them in:
+{}",
+            crashed.join(
+                "
+"
+            )
+        );
     }
 }

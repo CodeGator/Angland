@@ -279,6 +279,28 @@ pub(crate) fn effective_align(n: &Node, around: Around) -> Align {
     }
 }
 
+/// `text` as it can go in a comment: one line, and without anything that changes how the file
+/// reads or is shown. Rust refuses a comment with a character that changes the direction of text
+/// (a right-to-left mark, say) in it, and one with a bare carriage return.
+fn comment_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let hides = c.is_control()
+                || matches!(
+                    c,
+                    '\u{061C}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{2028}'
+                        | '\u{2029}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                );
+            if hides { ' ' } else { c }
+        })
+        .collect()
+}
+
 /// One node: a function that draws it, then the functions of what is inside it.
 fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
     let parent = around.flow;
@@ -289,7 +311,7 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
     out.line(&format!(
         "/// {} \"{}\"",
         n.widget.kind().name(),
-        n.name.replace(['\n', '\r'], " ")
+        comment_text(&n.name)
     ));
     // Inside repeated rows, a node is told which row it is drawing.
     let row = if plan.in_row(n.id) {
@@ -409,9 +431,70 @@ fn emit_node(out: &mut Out, plan: &Plan, n: &Node, around: Around) {
 
 #[cfg(test)]
 mod tests {
-    use angland_model::{Kind, Widget};
+    use angland_model::{Kind, Prop, Widget};
 
     use super::*;
+
+    #[test]
+    fn the_deepest_nesting_the_designer_allows_is_generated_on_a_small_stack() {
+        let mut doc = Document::new();
+        let mut parent = doc.root.id;
+        for i in 0..angland_model::MAX_DEPTH {
+            let kind = if i % 2 == 0 {
+                Kind::Vertical
+            } else {
+                Kind::Group
+            };
+            let layout = doc.create(kind);
+            let id = layout.id;
+            doc.insert(parent, 0, layout).unwrap();
+            parent = id;
+        }
+        // The smallest stack a program's main thread gets (Windows': 1 MB).
+        let code = std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(move || generate(&doc, &[]).code)
+            .unwrap()
+            .join()
+            .expect("generating did not overflow the stack or panic");
+        assert!(code.contains("pub fn show"));
+    }
+
+    #[test]
+    fn a_name_in_a_comment_cannot_break_the_file() {
+        assert_eq!(comment_text("a\nb\rc\td"), "a b c d");
+        assert_eq!(comment_text("x\u{202e}y\u{2066}z\u{2028}"), "x y z ");
+        assert_eq!(comment_text("ünï 日本語 😀"), "ünï 日本語 😀");
+    }
+
+    #[test]
+    fn text_written_as_code_cannot_become_code_even_in_rows_and_custom_widgets() {
+        // The widgets that the compile-and-compare document leaves out (see `hostile` there).
+        let attack = "\"); fn evil() {}\n}\nfn evil2() {} //";
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        for (at, kind) in [Kind::Repeat, Kind::Custom].into_iter().enumerate() {
+            let mut node = doc.create(kind);
+            node.name = attack.into();
+            node.tooltip = attack.into();
+            for prop in node.widget.props_mut() {
+                if let Prop::Text { value, .. } = prop {
+                    *value = attack.into();
+                }
+            }
+            doc.insert(root, at, node).unwrap();
+        }
+        doc.root_type = attack.into();
+        doc.translate_with = attack.into();
+        let code = generate(&doc, &[]).code;
+        assert!(
+            !code.lines().any(|l| {
+                let l = l.trim_start();
+                l.starts_with("fn evil") || l.starts_with("evil2")
+            }),
+            "something written in a design became code:\n{code}"
+        );
+    }
 
     const FONTS: &[(&str, &[u8])] = &[
         ("Inter", &[0, 1, 0, 0, 9, 9]),

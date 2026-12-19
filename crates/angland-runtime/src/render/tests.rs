@@ -1062,3 +1062,49 @@ fn a_changed_picture_is_a_new_one_to_egui_even_at_the_same_size() {
         &derived(&ctx, &doc)
     ));
 }
+
+/// A document nested to `MAX_DEPTH` (the label counts as a level), of `kinds` in turn, and a label in the
+/// innermost.
+fn nested_to_the_limit(kinds: &[Kind]) -> Document {
+    let mut doc = Document::new();
+    let mut parent = doc.root.id;
+    for i in 0..angland_model::MAX_DEPTH - 1 {
+        let layout = doc.create(kinds[i % kinds.len()]);
+        let id = layout.id;
+        doc.insert(parent, 0, layout).expect("room for it");
+        parent = id;
+    }
+    let label = doc.create(Kind::Label);
+    doc.insert(parent, 0, label).expect("a label goes anywhere");
+    doc
+}
+
+#[test]
+fn the_deepest_nesting_the_designer_allows_is_drawn_on_a_small_stack() {
+    // The smallest stack a program's main thread gets (Windows': 1 MB). Layouts of every sort,
+    // as each is drawn by different code.
+    let doc = nested_to_the_limit(&[
+        Kind::Vertical,
+        Kind::Horizontal,
+        Kind::Group,
+        Kind::Collapsing,
+        Kind::ScrollArea,
+        Kind::Grid,
+    ]);
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || {
+            let state = draw(&doc, Options::default());
+            assert!(!state.rects.is_empty());
+            draw(
+                &doc,
+                Options {
+                    design: true,
+                    ..Options::default()
+                },
+            );
+        })
+        .expect("a thread")
+        .join()
+        .expect("drawing did not overflow the stack or panic");
+}

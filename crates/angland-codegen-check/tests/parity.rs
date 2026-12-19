@@ -16,6 +16,7 @@ fn document(name: &str) -> Document {
         "everything" => return everything::everything(),
         "plain" => return everything::plain(),
         "images" => return everything::images(),
+        "hostile" => return everything::hostile(),
         _ => {}
     }
     let file = name.replace('_', "-");
@@ -78,6 +79,17 @@ fn flatten(shape: &egui::Shape, out: &mut Vec<(Rect, String)>) {
             }
         }
     }
+}
+
+#[test]
+fn nasty_text_survives_a_save_and_is_compiled_into_the_generated_code() {
+    let doc = everything::hostile();
+    let back = Document::from_ron(&doc.to_ron().unwrap()).expect("a saved document opens");
+    assert_eq!(back, doc);
+    assert!(
+        NAMES.contains(&"hostile"),
+        "its generated code is compiled in"
+    );
 }
 
 #[test]

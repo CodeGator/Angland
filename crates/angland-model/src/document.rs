@@ -41,6 +41,11 @@ pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// How many layouts may be inside one another, below the top layout. Files are read by something
+/// that recurses, and so is drawing them, so the depth has to have an end; the designer stops
+/// short of it, so what it saves can be opened again.
+pub const MAX_DEPTH: usize = 64;
+
 /// The largest document text that is read: a bigger file is refused before it is parsed.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest picture kept in a document, in bytes.
@@ -199,6 +204,11 @@ impl Node {
             return Some(self);
         }
         self.children.iter_mut().find_map(|c| c.find_mut(id))
+    }
+
+    /// How many levels this node and what is inside it make: 1 for a node with no children.
+    pub(crate) fn levels(&self) -> usize {
+        1 + self.children.iter().map(Node::levels).max().unwrap_or(0)
     }
 
     pub(crate) fn clamp_layouts(&mut self) {
@@ -363,9 +373,23 @@ impl Document {
         out
     }
 
+    /// How many layouts are above `id`: 0 for the top layout (and for an id that is not there).
+    fn depth_of(&self, id: NodeId) -> usize {
+        let mut depth = 0;
+        let mut at = id;
+        while let Some((parent, _)) = self.parent_of(at) {
+            depth += 1;
+            at = parent;
+        }
+        depth
+    }
+
     /// Why `node` can't go inside `parent`, if it can't: repeated rows hold neither more rows nor
     /// anything that floats over the rest (it would be there once for every row).
     fn placement_problem(&self, node: &Node, parent: NodeId) -> Option<&'static str> {
+        if self.depth_of(parent) + node.levels() > MAX_DEPTH {
+            return Some("layouts can't be nested that deep");
+        }
         let in_rows = self
             .get(parent)
             .is_some_and(|p| matches!(p.widget, Widget::Repeat { .. }))
@@ -715,14 +739,22 @@ impl Document {
         }
         // `implicit_some` lets a number stand where an optional one is expected, so files from
         // before a number became optional (a layout's spacing) still load.
+        // A node is about four levels of RON, so the reader's usual limit (128) would refuse a design
+        // only a few dozen layouts deep. `MAX_DEPTH` is the limit that counts, and is checked below.
         let mut doc: Document = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_recursion_limit(512)
             .from_str(text)?;
         if doc.version > FORMAT_VERSION {
             return Err(Error::Version(doc.version));
         }
         doc.version = FORMAT_VERSION;
         doc.check_embedded()?;
+        if doc.root.levels() > MAX_DEPTH + 1 {
+            return Err(Error::Invalid(format!(
+                "layouts are nested more than {MAX_DEPTH} deep"
+            )));
+        }
         if !doc.root.widget.is_container() {
             return Err(Error::Invalid("the top widget is not a layout".into()));
         }

@@ -114,7 +114,11 @@ quotes; git has those.
   its highlighted galley. `App::doc` is a `Tracked<Document>` (`session.rs`): any `&mut` borrow bumps a revision, and the
   per-frame compare with `edits.baseline` (and the Code view's) runs only if it moved. Any `&mut` counts,
   even one that changes nothing (the inspector's), so the saving is only when nothing is selected.
-  Assign with `*self.doc = x`. Untested: very deep nesting in a file, fuzzed fonts, escaping of odd text in generated code.
+  Assign with `*self.doc = x`. Hostile input is tested: nesting is capped at `MAX_DEPTH` (64, enforced by the designer and on load;
+  RON's own limit is set to 512, as higher overflowed a 1 MB stack), `check_font` now refuses a zero `unitsPerEm`
+  and a font whose glyphs panic the reader (**native only**: a browser can't catch the panic, so a damaged
+  font can still end a browser session), and `everything::hostile()` (every text nasty) is compiled and
+  compared in parity. No secrets in the tree or history.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
