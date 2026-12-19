@@ -5,7 +5,7 @@ use angland_runtime::State;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::files::{Event, Files};
-use crate::session::{DragState, Edits, FileState};
+use crate::session::{DragState, Edits, FileState, Title};
 
 /// What is being dragged: a new widget from the palette, or one already in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub struct App {
     /// The last thing that went wrong, kept in view until it is dismissed or has been there a
     /// while, since `status` is replaced by the next thing the user does.
     pub(crate) problem: Option<Problem>,
-    title: String,
+    title: Title,
     /// Whether the About window is open.
     pub(crate) show_about: bool,
     /// Which tab of it is up, and what it has read.
@@ -160,7 +160,7 @@ impl App {
             status: "Drag a widget from the palette onto the canvas, or click one to add it."
                 .into(),
             problem: None,
-            title: String::new(),
+            title: Title::default(),
             show_about: false,
             about: crate::about::AboutState::default(),
         }
@@ -867,12 +867,6 @@ impl App {
             });
         });
     }
-
-    fn window_title(&self) -> String {
-        let name = self.source.name.as_deref().unwrap_or("Untitled");
-        let mark = if self.source.dirty { "*" } else { "" };
-        format!("{name}{mark} - Angland")
-    }
 }
 
 impl eframe::App for App {
@@ -911,6 +905,9 @@ impl App {
                 ));
             }
         }
+        let title = self
+            .title
+            .text(self.source.name.as_deref(), self.source.dirty);
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(p) = &self.problem {
@@ -926,7 +923,7 @@ impl App {
                     ui.label(&self.status);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(self.window_title());
+                    ui.label(title);
                 });
             });
         });
@@ -938,10 +935,11 @@ impl App {
             ctx.request_repaint();
         }
         self.track_changes(&ctx);
-        let title = self.window_title();
-        if title != self.title {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.title = title;
+        if let Some(title) = self
+            .title
+            .unsent(self.source.name.as_deref(), self.source.dirty)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
     }
 }

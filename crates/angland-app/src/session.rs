@@ -60,3 +60,75 @@ pub(crate) struct DragState {
     /// Where the palette drew each of its buttons, so tests can aim at them.
     pub(crate) palette_rects: Vec<(angland_model::Kind, egui::Rect)>,
 }
+
+/// The window's title, made again only when what it shows (the name and whether there are unsaved
+/// changes) is not what it was made from, instead of formatted every frame.
+#[derive(Default)]
+pub(crate) struct Title {
+    /// What `text` was made from.
+    made_from: Option<(Option<String>, bool)>,
+    text: String,
+    /// Whether the window has been given `text` as its title.
+    sent: bool,
+}
+
+impl Title {
+    /// The title for a document called `name` (none: untitled), changed or not.
+    pub(crate) fn text(&mut self, name: Option<&str>, dirty: bool) -> &str {
+        let current = self
+            .made_from
+            .as_ref()
+            .is_some_and(|(n, d)| n.as_deref() == name && *d == dirty);
+        if !current {
+            let shown = name.unwrap_or("Untitled");
+            let mark = if dirty { "*" } else { "" };
+            self.text = format!("{shown}{mark} - Angland");
+            self.made_from = Some((name.map(str::to_owned), dirty));
+            self.sent = false;
+        }
+        &self.text
+    }
+
+    /// The title, if the window has not been given it yet; asking marks it as given.
+    pub(crate) fn unsent(&mut self, name: Option<&str>, dirty: bool) -> Option<String> {
+        let text = self.text(name, dirty).to_owned();
+        let was_sent = std::mem::replace(&mut self.sent, true);
+        (!was_sent).then_some(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_is_made_again_only_when_what_it_shows_changes() {
+        let mut title = Title::default();
+        assert_eq!(title.text(None, false), "Untitled - Angland");
+        let first = title.text(None, false).as_ptr();
+        assert_eq!(
+            title.text(None, false).as_ptr(),
+            first,
+            "kept, not made again"
+        );
+        assert_eq!(title.text(Some("a.frx"), true), "a.frx* - Angland");
+        assert_eq!(title.text(Some("a.frx"), false), "a.frx - Angland");
+    }
+
+    #[test]
+    fn the_window_is_given_a_title_once_for_each_change() {
+        let mut title = Title::default();
+        assert_eq!(
+            title.unsent(None, false).as_deref(),
+            Some("Untitled - Angland")
+        );
+        assert_eq!(title.unsent(None, false), None);
+        // Even if the status bar looked at the new title first.
+        assert_eq!(title.text(None, true), "Untitled* - Angland");
+        assert_eq!(
+            title.unsent(None, true).as_deref(),
+            Some("Untitled* - Angland")
+        );
+        assert_eq!(title.unsent(None, true), None);
+    }
+}
