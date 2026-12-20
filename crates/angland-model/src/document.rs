@@ -1009,6 +1009,17 @@ impl Document {
             ))?;
             places.push((parent, index));
         }
+        let mut has_widget = false;
+        for id in &chosen {
+            if let Some(n) = self.get(*id) {
+                n.walk(&mut |inner| has_widget |= !inner.widget.is_container());
+            }
+        }
+        if !has_widget {
+            return Err(Error::NotAllowed(
+                "there is nothing in them to make a component of: add widgets first",
+            ));
+        }
         let parent = places[0].0;
         if places.iter().any(|(p, _)| *p != parent) {
             return Err(Error::NotAllowed(
@@ -1168,6 +1179,18 @@ impl Document {
     pub fn create_use(&mut self, component: ComponentId) -> Option<Node> {
         self.component(component)?;
         let mut node = self.create(Kind::Use);
+        // Named for the component (with a number if another widget has that name already).
+        let wanted = self.component(component)?.name.clone();
+        let mut taken = HashSet::new();
+        self.walk_all(|n| {
+            taken.insert(n.name.clone());
+        });
+        node.name.clone_from(&wanted);
+        let mut number = 2;
+        while taken.contains(&node.name) {
+            node.name = format!("{wanted} {number}");
+            number += 1;
+        }
         node.widget = Widget::Use {
             component,
             args: Vec::new(),
@@ -2502,5 +2525,26 @@ mod tests {
         let mut same = doc;
         let root = same.root.id;
         assert_eq!(same.paste(&text, root, 0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_component_cannot_be_made_of_nothing_and_a_use_is_named_for_it() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let empty = doc.create(Kind::Vertical);
+        let empty_id = empty.id;
+        doc.insert(root, 0, empty).unwrap();
+        let err = doc.make_component(&[empty_id], "Nothing").unwrap_err();
+        assert!(err.to_string().contains("nothing"), "{err}");
+        assert!(doc.components().is_empty());
+        assert!(doc.get(empty_id).is_some(), "nothing was changed");
+
+        let label = doc.create(Kind::Label);
+        let label_id = label.id;
+        doc.insert(root, 1, label).unwrap();
+        let (c, use_id) = doc.make_component(&[label_id], "Title").unwrap();
+        assert_eq!(doc.get(use_id).unwrap().name, "Title");
+        let second = doc.create_use(c).unwrap();
+        assert_eq!(second.name, "Title 2");
     }
 }

@@ -13,6 +13,7 @@ impl App {
             .id_salt("palette")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                self.palette_components(ui);
                 for category in Category::ALL {
                     ui.label(RichText::new(category.name()).weak().small());
                     ui.horizontal_wrapped(|ui| {
@@ -22,7 +23,6 @@ impl App {
                     });
                     ui.add_space(2.0);
                 }
-                self.palette_components(ui);
             });
     }
 

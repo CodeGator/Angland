@@ -49,13 +49,15 @@ pub(super) fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Option
             ui.end_row();
         }
     }
-    if options.design && n.children.is_empty() && !n.id.is_inside_use() {
-        // Room to aim at, and a hint of what the box is for.
+    if options.design && n.children.is_empty() {
+        // Room to aim at, and a hint of what the box is for. Inside a use there is nothing to
+        // drop on: it says the component is empty.
+        let inside = n.id.is_inside_use();
         let (rect, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "drop here",
+            if inside { "empty" } else { "drop here" },
             egui::FontId::proportional(11.0),
             ui.visuals().weak_text_color(),
         );

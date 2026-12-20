@@ -288,21 +288,51 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Components",
         text: &[
-            "A component is a piece of design made once and used in many places, such as a \
-             labelled field or a header. Select the widgets, then choose Edit > Make component \
-             and give it a name. They are replaced by a use of the component, and it appears in \
-             the palette under Components: click it to add another use, or drag it where you \
-             want it.",
-            "Double-click a use on the canvas (or choose Edit > Edit component) to change the \
-             component itself: the canvas then shows its own widgets, every use changes with it, \
-             and Done goes back to the design.",
-            "While editing, Inputs lists what each use can give. A text input is put where a \
-             widget's text says its name in braces, such as {title}. A data slot is a name that \
-             widgets inside bind to; each use says which field of your program's data it stands \
-             for. Choose Apply to change the name and inputs. Select a use to fill in its \
-             inputs in the Inspector.",
-            "A component can be used inside another, but not inside itself, and not hold \
-             windows, dialogs, panels or rows. Generated code writes each use out in place.",
+            "A component is a piece of design that you make once and use in many places: a \
+             labelled field, a page header, a row with a name and a button. Change the \
+             component and every place that uses it changes too.",
+            "## Making one",
+            "• Build the widgets first, in one layout: a label and a text edit, say. An \
+             empty layout can't be made into a component.",
+            "• Select them (Ctrl+click or Shift+click to select several). They must all be \
+             in the same layout.",
+            "• Choose Edit > Make component, type a name, and press Make.",
+            "• The widgets are replaced by one use of the component, named after it, and \
+             drawn just as before. Anything they kept in your program (a text edit's \
+             Binding, say) stays working: it becomes a data slot, filled in for this use.",
+            "## Using it again",
+            "The components of the design are at the top of the palette, under Components. \
+             Click one to add a use of it beside the selected widget, or drag it onto the \
+             canvas or the Widgets list. Right-click one for Edit component. A component \
+             can be used inside another, but not inside itself.",
+            "## Changing it",
+            "Double-click a use on the canvas, or select it and choose Edit component (in \
+             the Inspector, or in the Edit menu). The canvas then shows the component's own \
+             widgets, and a banner above it says so. Change them like any others; every use \
+             changes with them. Done, or Edit > Back to the design, returns to the design. \
+             A use that shows empty has a component with nothing in it.",
+            "## Inputs",
+            "By default a use differs from another only in the fields it is bound to. To \
+             differ in more, add inputs in the banner's Inputs list while editing the \
+             component:",
+            "• Text: Put its name in braces, such as {title}, in any widget's text, hint, \
+             tooltip or options inside the component. Each use gives its own text, so one \
+             label can read Name in one use and Phone in another. Default is what a new use \
+             starts with.",
+            "• Data slot: A name the widgets inside bind to. Each use says which field of \
+             your program's data it stands for, such as account or account.address, so the \
+             same component can edit different data.",
+            "Names must be single Rust names: letters, digits and underscores, with no \
+             spaces or dots. Choose Apply to put the name and inputs in the component. \
+             Select a use to fill in its inputs in the Inspector.",
+            "## Good to know",
+            "• A component can't hold windows, modal dialogs, panels or repeated rows, and \
+             a use can't be copied into another document. Copy the \
+             component's widgets instead.",
+            "• Delete is allowed only for a component nothing uses: remove its uses first.",
+            "• Generated code writes each use out in place, with its inputs filled in. \
+             Components exist in the designer and the file, not as separate functions in \
+             your program.",
         ],
         pictures: &[],
     },

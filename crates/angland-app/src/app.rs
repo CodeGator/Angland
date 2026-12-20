@@ -1158,6 +1158,34 @@ mod tests {
     }
 
     #[test]
+    fn a_made_component_is_drawn_on_the_canvas() {
+        let mut app = App::blank();
+        let root = app.doc.root.id;
+        let mut ids = Vec::new();
+        for i in 0..2 {
+            let node = app.doc.create(Kind::Label);
+            ids.push(node.id);
+            app.doc.insert(root, i, node).unwrap();
+        }
+        let mut h = Harness::new();
+        h.frame(&mut app, vec![]);
+        let before = app.design.rect_of(ids[0]).expect("drawn");
+        app.select_all_of(&ids);
+        app.start_make_component();
+        h.frame(&mut app, vec![]);
+        let (_, u) = app.doc.make_component(&ids, "Pair").unwrap();
+        app.select_only(Some(u));
+        h.frame(&mut app, vec![]);
+        h.frame(&mut app, vec![]);
+        let rect = app.design.rect_of(u).expect("the use is drawn");
+        assert!(
+            rect.height() >= before.height() * 2.0,
+            "{rect:?} vs {before:?}"
+        );
+        assert!(rect.width() > 10.0, "{rect:?}");
+    }
+
+    #[test]
     fn a_file_the_program_was_started_with_is_opened_and_a_bad_one_is_said() {
         let dir = std::env::temp_dir().join(format!("angland-open-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
