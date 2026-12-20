@@ -372,6 +372,25 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Tour and preferences",
+        text: &[
+            "The welcome tour dims the window and walks through it one part at a time: the \
+             palette, the canvas, the widget list, the properties, the menus, Preview and \
+             Code, and the Problems pane. It uses a small example form, and your own \
+             design, selection and undo history are put back exactly as they were when it \
+             ends.",
+            "It starts by itself the first time Angland is used. Take it again from Help > \
+             Welcome tour. Next, Back and Skip tour are on each card; the arrow keys and \
+             Enter move on and Esc leaves.",
+            "## Preferences",
+            "Edit > Preferences opens the window of choices. They are remembered with the \
+             panel layout.",
+            "• Show the tour when Angland starts: tick it to have the tour at the next \
+             start, or untick it to stop it. Start the tour now opens it at once.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Theme and fonts",
         text: &[
             "The Theme panel sets the look of the whole design. It applies to the design only, \

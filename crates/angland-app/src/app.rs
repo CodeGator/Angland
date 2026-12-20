@@ -9,6 +9,7 @@ use crate::session::{DragState, Edits, FileState, Title, Tracked};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod updating;
+mod welcome;
 
 /// What is being dragged: a new widget from the palette, or one already in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +114,15 @@ pub struct App {
     pub(crate) problems_tab: crate::problems_ui::ProblemsTab,
     /// Bring the Problems pane forward, on this list, at the next frame.
     pub(crate) reveal_problems: Option<crate::problems_ui::ProblemsTab>,
+    /// What the user has chosen in Preferences.
+    pub(crate) settings: crate::settings::Settings,
+    /// Whether the Preferences window is open.
+    pub(crate) show_preferences: bool,
+    /// The welcome tour, while it is under way, and the user's own work put aside for it.
+    pub(crate) tour: Option<crate::tour::Tour>,
+    stash: Option<welcome::Stash>,
+    /// Preferences asked for the tour to start.
+    start_tour: bool,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts (in the browser; see `splash::run`).
@@ -168,9 +178,14 @@ impl App {
             egui_phosphor::add_to_fonts(fonts, egui_phosphor::Variant::Regular);
         });
         let mut app = Self::blank();
+        let used_before = cc
+            .storage
+            .is_some_and(|s| s.get_string(crate::dock::LAYOUT_KEY).is_some());
         if let Some(dock) = crate::dock::restore(cc.storage) {
             app.dock = dock;
         }
+        app.settings = crate::settings::Settings::restore(cc.storage, used_before);
+        app.start_tour_if_new();
         app
     }
 
@@ -178,6 +193,8 @@ impl App {
     /// open dialog: for a file the program was started with (a double-clicked `.frx`).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_file(&mut self, path: &std::path::Path) {
+        // A file asked for wins over the tour.
+        self.end_tour();
         self.files.open_path(path);
     }
 
@@ -195,6 +212,11 @@ impl App {
             log: Vec::new(),
             problems_tab: crate::problems_ui::ProblemsTab::default(),
             reveal_problems: None,
+            settings: crate::settings::Settings::default(),
+            show_preferences: false,
+            tour: None,
+            stash: None,
+            start_tour: false,
             dock: crate::dock::default_layout(),
             #[cfg(target_arch = "wasm32")]
             splash: crate::splash::Splash::new(),
@@ -257,6 +279,8 @@ impl App {
 
     /// Does `leave`, or asks first if there are unsaved changes.
     pub(crate) fn request(&mut self, ctx: &egui::Context, leave: Leave) {
+        // What is asked about is the user's own work, not the tour's example.
+        self.end_tour();
         if self.source.dirty {
             self.source.ask = Some(leave);
         } else {
@@ -957,6 +981,11 @@ impl App {
                     self.leave_component();
                     ui.close();
                 }
+                ui.separator();
+                if ui.button("Preferences…").clicked() {
+                    self.show_preferences = true;
+                    ui.close();
+                }
             });
             ui.menu_button("View", |ui| {
                 // A tick for each panel that is open; clicking one closes or opens it.
@@ -978,6 +1007,10 @@ impl App {
                     .clicked()
                 {
                     self.guide.bring_up(&ctx);
+                    ui.close();
+                }
+                if ui.button("Welcome tour").clicked() {
+                    self.start_tour = true;
                     ui.close();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1015,6 +1048,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, crate::dock::LAYOUT_KEY, &self.dock);
+        eframe::set_value(storage, crate::settings::SETTINGS_KEY, &self.settings);
     }
 }
 
@@ -1023,12 +1057,20 @@ impl App {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.drag.prev_hint = self.drag.hint.take();
+        crate::tour::forget_marks(&ctx);
         self.handle_files(&ctx);
-        // The guide is wanted anywhere, also while typing.
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
-            self.guide.bring_up(&ctx);
+        // While the tour is up its keys are its own (it takes them when it is drawn).
+        if self.tour.is_none() {
+            // The guide is wanted anywhere, also while typing.
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+                self.guide.bring_up(&ctx);
+            }
+            self.shortcuts(&ctx);
         }
-        self.shortcuts(&ctx);
+        // Closing the window puts the user's work back first, so that it is the work asked about.
+        if self.tour.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+            self.end_tour();
+        }
         self.check_editing();
         self.refresh_findings();
         if let Some(tab) = self.reveal_problems.take() {
@@ -1042,7 +1084,8 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         self.update_dialogs(&ctx);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        let menu = egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        crate::tour::mark(&ctx, crate::tour::Spot::Menu, menu.response.rect);
         let now = ctx.input(|i| i.time);
         if let Some(p) = &mut self.problem {
             let since = *p.since.get_or_insert(now);
@@ -1101,6 +1144,8 @@ impl App {
         self.dock_ui(ui);
 
         self.drag_label(&ctx);
+        self.preferences_window(&ctx);
+        self.show_tour(&ctx);
         if self.drag.hint != self.drag.prev_hint {
             // The other view draws it on the next frame; make sure there is one.
             ctx.request_repaint();

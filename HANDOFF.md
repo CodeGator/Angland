@@ -148,6 +148,11 @@ quotes; git has those.
 - **Problems pane (roadmap 16, done):** `Pane::Problems` (`problems_ui.rs`, `dock.rs`). `App::problem` also logs (50, newest first,
   repeats counted) and sets `reveal_problems`, which `show` turns into `dock::show_problems` (splits along the bottom if the pane
   is closed). It starts closed. `problem_with(text, node)` adds a target; `go_to(id)` selects a widget, entering its component.
+- **Welcome tour and Preferences (roadmap 17, done):** `tour.rs` (cards, `mark`/`Spot`, patterned on Dunbrec's), `app/welcome.rs` (the
+  example form, `begin_tour` puts the user's document, history, selection and file state in a `Stash` and `end_tour` puts them back;
+  asking to open a file, quit or leave ends it first). `settings.rs`: `Settings { tour_seen }` kept beside the layout in eframe
+  storage; with no saved settings, a saved layout means "used before", so the tour is not shown. Edit > Preferences has only the tour
+  so far. Not tried by hand: the tour has been run in tests, not clicked through.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

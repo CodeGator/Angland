@@ -3,8 +3,8 @@
 What Angland could do next to be more useful in a Rust project, in the order to do it. It is a list
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
-references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 5, 7 and
-9 are done and gone. Items 9 to 17 were added in December 2026; item 3 is the one under way.
+references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 5, 7, 9
+and 17 are done and gone. Items 9 to 17 were added in December 2026; item 3 is the one under way.
 
 ## 3. Reusable components and several files
 
@@ -95,23 +95,6 @@ Done: the pane (errors and checks, double-click to go to the widget). Not done: 
 *property* a check is about, which needs each warning to name a property and the inspector to scroll
 to it and mark it. Only a few errors know their widget (a failed add or move); the others, such as a
 refused paste, still have no target.
-
-## 17. A welcome tour
-
-*Missing:* nothing explains the screen to someone who starts Angland for the first time; the user
-guide has to be found and read. Dunbrec has a welcome tour (`tour.rs` and `app/welcome.rs` there)
-that works well, and Angland should have the same.
-
-*Planned, patterned on Dunbrec's:* the window is dimmed, and a card beside one highlighted part at
-a time says what it is for, with Back, Next and Finish. The parts are marked by the panels as they
-draw (Dunbrec's `tour::mark(ctx, Spot, rect)`), so the highlight follows the layout the user has.
-Likely cards: the palette, the canvas, the widget list, the inspector, components, the Preview and
-Code tabs, the Problems pane (item 16) and the user guide. It runs on a small example design that
-is put in place of the document for the tour and taken away at the end (the user's own work is put
-back, after the usual ask about unsaved changes). It starts by itself once, for someone new (a
-`tour_seen` flag in the saved settings; a layout saved before the tour is not new), and again from
-Help > Welcome tour. Works in the browser too, where it should show on the first visit. Sensible
-to do after items 16 and 3 settle, so the cards describe what the program will keep.
 
 ## 8. Reaching other projects
 

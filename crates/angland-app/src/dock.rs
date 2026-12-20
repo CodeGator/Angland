@@ -43,6 +43,19 @@ impl Pane {
         Pane::Problems,
     ];
 
+    /// What the welcome tour points at to show this pane.
+    fn spot(self) -> Option<crate::tour::Spot> {
+        use crate::tour::Spot;
+        match self {
+            Pane::Palette => Some(Spot::Palette),
+            Pane::Widgets => Some(Spot::Widgets),
+            Pane::Properties => Some(Spot::Properties),
+            Pane::Design => Some(Spot::Design),
+            Pane::Problems => Some(Spot::Problems),
+            Pane::Theme | Pane::Preview | Pane::Code => None,
+        }
+    }
+
     pub(crate) fn title(self) -> &'static str {
         match self {
             Pane::Palette => "Palette",
@@ -118,6 +131,9 @@ impl TabViewer for Viewer<'_> {
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Pane) {
         let app = &mut *self.app;
+        if let Some(spot) = tab.spot() {
+            crate::tour::mark(ui.ctx(), spot, ui.max_rect());
+        }
         match *tab {
             Pane::Design => return app.canvas_ui(ui),
             Pane::Preview => return app.preview_ui(ui),

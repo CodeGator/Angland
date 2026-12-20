@@ -22,8 +22,10 @@ mod preview;
 mod problems_ui;
 mod selection;
 mod session;
+mod settings;
 mod splash;
 mod theme_ui;
+mod tour;
 mod tree;
 #[cfg(not(target_arch = "wasm32"))]
 mod updates;
