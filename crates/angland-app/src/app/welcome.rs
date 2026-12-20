@@ -215,7 +215,7 @@ impl App {
         self.select_only(found);
     }
 
-    /// Edit > Preferences.
+    /// File > Preferences.
     pub(crate) fn preferences_window(&mut self, ctx: &egui::Context) {
         if !self.show_preferences {
             return;

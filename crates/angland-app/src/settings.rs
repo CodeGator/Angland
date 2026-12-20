@@ -1,4 +1,4 @@
-//! What the user has chosen in Edit > Preferences, kept with the panel layout (in a browser, in
+//! What the user has chosen in File > Preferences, kept with the panel layout (in a browser, in
 //! its local storage) between runs.
 
 use serde::{Deserialize, Serialize};

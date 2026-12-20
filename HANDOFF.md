@@ -151,7 +151,7 @@ quotes; git has those.
 - **Welcome tour and Preferences (roadmap 17, done):** `tour.rs` (cards, `mark`/`Spot`, patterned on Dunbrec's), `app/welcome.rs` (the
   example form, `begin_tour` puts the user's document, history, selection and file state in a `Stash` and `end_tour` puts them back;
   asking to open a file, quit or leave ends it first). `settings.rs`: `Settings { tour_seen }` kept beside the layout in eframe
-  storage; with no saved settings, a saved layout means "used before", so the tour is not shown. Edit > Preferences has only the tour
+  storage; with no saved settings, a saved layout means "used before", so the tour is not shown. File > Preferences has only the tour
   so far. Not tried by hand: the tour has been run in tests, not clicked through.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls

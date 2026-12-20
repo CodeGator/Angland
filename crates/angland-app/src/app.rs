@@ -893,6 +893,11 @@ impl App {
                     self.copy_code(&ctx);
                     ui.close();
                 }
+                ui.separator();
+                if ui.button("Preferences…").clicked() {
+                    self.show_preferences = true;
+                    ui.close();
+                }
             });
             ui.menu_button("Edit", |ui| {
                 if ui
@@ -979,11 +984,6 @@ impl App {
                     .clicked()
                 {
                     self.leave_component();
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Preferences…").clicked() {
-                    self.show_preferences = true;
                     ui.close();
                 }
             });

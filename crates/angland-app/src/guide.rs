@@ -383,7 +383,7 @@ const GUIDE: &[Section] = &[
              Welcome tour. Next, Back and Skip tour are on each card; the arrow keys and \
              Enter move on and Esc leaves.",
             "## Preferences",
-            "Edit > Preferences opens the window of choices. They are remembered with the \
+            "File > Preferences opens the window of choices. They are remembered with the \
              panel layout.",
             "• Show the tour when Angland starts: tick it to have the tour at the next \
              start, or untick it to stop it. Start the tour now opens it at once.",

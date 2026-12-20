@@ -127,7 +127,7 @@ pub(crate) const STEPS: [Step; 9] = [
         title: "That's the tour",
         text: "The User guide (F1, under Help) explains everything in detail.\n\nTake this tour \
                again from Help > Welcome tour, or choose whether it starts with Angland in \
-               Edit > Preferences.",
+               File > Preferences.",
     },
 ];
 
