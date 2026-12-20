@@ -48,7 +48,38 @@ pub struct Generated {
     /// The pictures the code reads, to be written beside it.
     pub images: Vec<FontFile>,
     /// Things that were changed to make the code valid, or left out, for the user to know.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Warning>,
+}
+
+/// Something about the design that the code could not follow, or changed to make valid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Warning {
+    /// The widget it is about, when there is one (in the document as it is generated from: a
+    /// widget inside a component's use has the id it has in that expansion).
+    pub node: Option<angland_model::NodeId>,
+    /// What it says.
+    pub text: String,
+}
+
+impl Warning {
+    /// A warning about the design as a whole.
+    #[must_use]
+    pub fn general(text: String) -> Self {
+        Self { node: None, text }
+    }
+}
+
+impl std::fmt::Display for Warning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::ops::Deref for Warning {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
 }
 
 /// Generates the code for `doc`. `bundled` are the fonts that come with Angland, by name, in case
@@ -66,10 +97,13 @@ pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
     let mut plan = Plan::new(doc);
     doc.walk(|n| {
         if matches!(n.widget, angland_model::Widget::Use { .. }) {
-            plan.warnings.push(format!(
-                "The use \"{}\" names a component that is not there, so it is drawn as a note.",
-                n.name
-            ));
+            plan.warn(
+                Some(n.id),
+                format!(
+                    "The use \"{}\" names a component that is not there, so it is drawn as a note.",
+                    n.name
+                ),
+            );
         }
     });
     let theme = theme::emit(&doc.theme, bundled, &mut plan.warnings);

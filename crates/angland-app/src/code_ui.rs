@@ -11,7 +11,7 @@ impl App {
     /// The generated code for the document as it is now, made again only when it has changed.
     ///
     /// Shared, not copied: it holds the fonts' bytes, and the Code view asks every frame.
-    fn generated(&mut self) -> Arc<Generated> {
+    pub(crate) fn generated(&mut self) -> Arc<Generated> {
         // The revision says when nothing could have changed the document; the comparison says
         // whether something did (the inspector borrows it mutably whether or not it edits).
         let revision = self.doc.revision();
@@ -116,7 +116,7 @@ impl App {
             ui.add(edit);
         });
         for w in &generated.warnings {
-            ui.colored_label(ui.visuals().warn_fg_color, w);
+            ui.colored_label(ui.visuals().warn_fg_color, &w.text);
         }
         if !generated.fonts.is_empty() {
             ui.weak(format!(

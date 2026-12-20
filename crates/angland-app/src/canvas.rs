@@ -110,6 +110,8 @@ impl App {
             ui.painter().rect_filled(spot.marker, 1.0, accent);
         }
 
+        self.finding_badges(ui);
+
         // Which widget the pointer is over, and which is selected.
         if !DragAndDrop::has_any_payload(ui.ctx())
             && let Some(pos) = response.hover_pos()

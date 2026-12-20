@@ -141,6 +141,10 @@ quotes; git has those.
   with the use's wrapper layout named `Component: Use name`. A use of a missing component warns and is a "?" note.
   `samples/components.frx` is compiled in parity.
   Limits (checked on load): 256 components, 32 inputs, 20,000 widgets once all is put in, no cycles.
+- **Design checks on the canvas (roadmap 9, done):** `angland_codegen::Warning { node, text }` (derefs to `str`); the designer
+  (`angland-app/src/findings.rs`) reruns `generate` when the document changes (while a component is edited, on a copy with its
+  tree as the root) and shows each warning as a badge on the canvas, a mark in the widget list, text in the inspector and a
+  count in the status bar. A warning about a widget inside a use is shown on the use (`Document::use_owners`).
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

@@ -3,8 +3,8 @@
 What Angland could do next to be more useful in a Rust project, in the order to do it. It is a list
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
-references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 5 and
-7 are done and gone. Items 9 to 15 were added in December 2026; item 3 is the one under way.
+references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 5, 7 and
+9 are done and gone. Items 9 to 15 were added in December 2026; item 3 is the one under way.
 
 ## 3. Reusable components and several files
 
@@ -55,12 +55,6 @@ generated code can't have it.
 file itself and draw it through the runtime, keeping one call in the program. Custom widgets and
 bindings to the program's own types would still be lost in that mode (Custom widgets show as
 boxes). Also missing: a screen test per file of a multi-file design (item 3).
-
-## 9. Design checks on the canvas
-
-*Missing:* the warnings about a design (a binding used with two types, a button with no action, a
-shortcut used twice, a condition that means nothing) only appear in generated code and the CLI.
-Showing them in the designer, beside the widget they are about, would catch them while designing.
 
 ## 10. Live reload that is easy to adopt
 

@@ -105,6 +105,8 @@ pub struct App {
     pub(crate) draft: Option<crate::components_ui::ComponentDraft>,
     /// The name being asked for a component about to be made.
     pub(crate) naming: Option<String>,
+    /// What the checks say about the design.
+    pub(crate) findings: crate::findings::Findings,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts (in the browser; see `splash::run`).
@@ -183,6 +185,7 @@ impl App {
             editing: None,
             draft: None,
             naming: None,
+            findings: crate::findings::Findings::default(),
             dock: crate::dock::default_layout(),
             #[cfg(target_arch = "wasm32")]
             splash: crate::splash::Splash::new(),
@@ -1017,6 +1020,7 @@ impl App {
         }
         self.shortcuts(&ctx);
         self.check_editing();
+        self.refresh_findings();
         self.leave_prompt(&ctx);
         self.make_component_window(&ctx);
         self.about_window(&ctx);
@@ -1055,6 +1059,24 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(title);
+                    let count = self.findings.count();
+                    if count > 0 {
+                        let mut all = self.findings.general.clone();
+                        all.extend(self.findings.by_node.values().flatten().cloned());
+                        ui.separator();
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!(
+                                "{} {count} {}",
+                                egui_phosphor::regular::WARNING,
+                                if count == 1 { "check" } else { "checks" }
+                            ),
+                        )
+                        .on_hover_text(all.join(
+                            "
+",
+                        ));
+                    }
                 });
             });
         });

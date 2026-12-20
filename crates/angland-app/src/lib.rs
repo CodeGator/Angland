@@ -10,6 +10,7 @@ mod code_ui;
 mod components_ui;
 mod dock;
 mod files;
+mod findings;
 mod guide;
 mod highlight;
 mod icons;

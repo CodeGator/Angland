@@ -1221,6 +1221,41 @@ impl Document {
         self.expand_node(&self.root, 0)
     }
 
+    /// For each widget that is inside a use of a component in the design, the use it is inside
+    /// (the outermost, when uses are inside uses). Such a widget has an id of the expanded design
+    /// (see [`Document::expanded_root`]) that nothing in the design itself has, so this is how
+    /// something said about it is shown on the use.
+    #[must_use]
+    pub fn use_owners(&self) -> std::collections::HashMap<NodeId, NodeId> {
+        fn go(
+            n: &Node,
+            owner: Option<NodeId>,
+            uses: &HashSet<NodeId>,
+            map: &mut std::collections::HashMap<NodeId, NodeId>,
+        ) {
+            let owner = owner.or_else(|| uses.contains(&n.id).then_some(n.id));
+            if let Some(o) = owner
+                && n.id != o
+            {
+                map.insert(n.id, o);
+            }
+            for c in &n.children {
+                go(c, owner, uses, map);
+            }
+        }
+        let mut uses = HashSet::new();
+        self.walk(|n| {
+            if matches!(n.widget, Widget::Use { .. }) {
+                uses.insert(n.id);
+            }
+        });
+        let mut map = std::collections::HashMap::new();
+        if !uses.is_empty() {
+            go(&self.expanded_root(), None, &uses, &mut map);
+        }
+        map
+    }
+
     /// A copy of the document with every use put in (see [`Document::expanded_root`]), and so no
     /// components: what code is generated from.
     #[must_use]

@@ -42,14 +42,23 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT * f32::from(row.depth));
                     let selected = self.is_selected(row.id);
-                    let response = ui.add_sized(
+                    let warning = self.finding_text(row.id);
+                    let mark = if warning.is_some() {
+                        format!("  {}", egui_phosphor::regular::WARNING)
+                    } else {
+                        String::new()
+                    };
+                    let mut response = ui.add_sized(
                         [ui.available_width(), 20.0],
                         Button::selectable(
                             selected,
-                            format!("{}  {}", crate::icons::of(row.kind), row.name),
+                            format!("{}  {}{mark}", crate::icons::of(row.kind), row.name),
                         )
                         .sense(Sense::click_and_drag()),
                     );
+                    if let Some(text) = warning {
+                        response = response.on_hover_text(text);
+                    }
                     places.push((row.id, response.rect));
                     if response.clicked() {
                         let (command, shift) =

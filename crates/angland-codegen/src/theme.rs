@@ -5,7 +5,7 @@
 use angland_model::{BUNDLED_FONTS, Base, DEFAULT_FONT, Rgb, Theme};
 
 use crate::names::{Unique, snake};
-use crate::{FontFile, Out, fl, lit};
+use crate::{FontFile, Out, Warning, fl, lit};
 
 /// The code for `apply_theme`, and the fonts it reads.
 pub(crate) struct Emitted {
@@ -28,7 +28,7 @@ fn looks_like_a_font(data: &[u8]) -> bool {
 pub(crate) fn emit(
     theme: &Theme,
     bundled: &[(&str, &[u8])],
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Warning>,
 ) -> Emitted {
     // The fonts the theme actually uses: the file is only written for these.
     let mut used: Vec<(String, Vec<u8>, bool)> = Vec::new();
@@ -56,15 +56,15 @@ pub(crate) fn emit(
                 Some(name.to_owned())
             }
             Some(_) => {
-                warnings.push(format!(
+                warnings.push(Warning::general(format!(
                     "The font \"{name}\" is not a font file, so the default is used."
-                ));
+                )));
                 None
             }
             None => {
-                warnings.push(format!(
+                warnings.push(Warning::general(format!(
                     "The font \"{name}\" is not available, so the default is used."
-                ));
+                )));
                 None
             }
         }

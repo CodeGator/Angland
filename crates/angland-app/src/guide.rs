@@ -337,6 +337,29 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Checks",
+        text: &[
+            "The designer checks your design as you work, with the same checks that code \
+             generation makes, so what it says here is what the generated code would say.",
+            "• A warning triangle at the top right of a widget on the canvas means there is \
+             something to say about it. Hover the triangle to read it.",
+            "• The same mark is at the end of the widget's row in the Widgets list.",
+            "• Select the widget and the Inspector starts with the words, in colour. Select \
+             nothing and it shows what is wrong with the design as a whole, such as a root \
+             type that is not a path to a type.",
+            "• The status bar counts them all; hover the count to read them. Fix a problem \
+             and its mark goes at once.",
+            "• Something wrong inside a component is shown on each use of it, starting In \
+             this component. Edit the component (see Components) and the mark is on the \
+             widget itself.",
+            "A check is advice: the design still draws and still generates code. It says \
+             what the code will leave out or change, such as a binding that is not a path \
+             of fields, a shortcut that is also another button's, or a condition that tests \
+             nothing.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Theme and fonts",
         text: &[
             "The Theme panel sets the look of the whole design. It applies to the design only, \

@@ -17,9 +17,11 @@ impl App {
             return;
         }
         let Some(id) = self.selected else {
+            self.findings_ui(ui, None);
             ui.weak("Select a widget on the canvas or in the list.");
             return;
         };
+        self.findings_ui(ui, Some(id));
         let is_root = id == self.top_id();
         if self.selected_use().is_some() {
             self.use_inspector_ui(ui, id);

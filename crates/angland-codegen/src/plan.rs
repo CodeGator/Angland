@@ -8,7 +8,7 @@ use angland_model::{
 };
 
 use crate::names::{Unique, camel, snake};
-use crate::{Out, fl};
+use crate::{Out, Warning, fl};
 
 /// What a value is, which decides its Rust type.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -73,7 +73,7 @@ pub(crate) struct Plan {
     actions: Vec<String>,
     node_action: HashMap<NodeId, String>,
     functions: HashMap<NodeId, String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) warnings: Vec<Warning>,
     /// The type the bindings are fields of, when the document names one.
     root: Option<String>,
     /// The program's function that translates the text the user reads, when the document names one.
@@ -235,7 +235,7 @@ impl Plan {
             if is_type_path(doc.root_type.trim()) {
                 plan.root = Some(doc.root_type.trim().to_owned());
             } else {
-                plan.warnings.push(format!(
+                plan.warn(None, format!(
                     "The root type \"{}\" is not a path to a type (such as crate::Settings), so the code makes a State of its own.",
                     doc.root_type
                 ));
@@ -245,7 +245,7 @@ impl Plan {
             if is_type_path(doc.translate_with.trim()) {
                 plan.translate = Some(doc.translate_with.trim().to_owned());
             } else {
-                plan.warnings.push(format!(
+                plan.warn(None, format!(
                     "The translate function \"{}\" is not a path to a function (such as crate::translate), so the text is used as written.",
                     doc.translate_with
                 ));
@@ -298,7 +298,7 @@ impl Plan {
             let base = snake(binding, "value");
             // The same name for two kinds of value can't share a field.
             let wanted = if by_binding.keys().any(|(b, t)| b == binding && *t != ty) {
-                plan.warnings.push(format!(
+                plan.warn(Some(n.id), format!(
                     "The binding \"{binding}\" is used for different kinds of value; this one is `{base}_{}`.",
                     ty.suffix()
                 ));
@@ -347,12 +347,12 @@ impl Plan {
             };
             let list = list.trim();
             if self.root.is_none() {
-                self.warnings.push(format!(
+                self.warn(Some(n.id), format!(
                     "The repeated rows \"{}\" need a root type (the list is a field of it), so they are left out.",
                     n.name
                 ));
             } else if !is_binding_path(list) {
-                self.warnings.push(format!(
+                self.warn(Some(n.id), format!(
                     "The list \"{list}\" of the repeated rows \"{}\" is not a path of fields (such as todos), so they are left out.",
                     n.name
                 ));
@@ -409,10 +409,13 @@ impl Plan {
                     .map(|bad| format!("\"{bad}\" is not the name of a variant"))
             };
             match problem {
-                Some(problem) => self.warnings.push(format!(
-                    "The choice \"{}\" keeps the number of the item, not an enum: {problem}.",
-                    n.name
-                )),
+                Some(problem) => self.warn(
+                    Some(n.id),
+                    format!(
+                        "The choice \"{}\" keeps the number of the item, not an enum: {problem}.",
+                        n.name
+                    ),
+                ),
                 None => {
                     self.enums.insert(n.id, (enum_type.to_owned(), variants));
                 }
@@ -426,6 +429,11 @@ impl Plan {
         self.enums.get(&id).map(|(t, v)| (t.as_str(), v.as_slice()))
     }
 
+    /// Notes something about the design, with the widget it is about, if there is one.
+    pub(crate) fn warn(&mut self, node: Option<NodeId>, text: String) {
+        self.warnings.push(Warning { node, text });
+    }
+
     /// The names of the actions and of the functions that draw each node.
     fn plan_names(&mut self, all: &[&Node]) {
         // Custom nodes.
@@ -435,12 +443,15 @@ impl Plan {
             };
             let function = function.trim();
             if function.is_empty() {
-                self.warnings.push(format!(
-                    "The custom widget \"{}\" has no function, so it draws a note instead.",
-                    n.name
-                ));
+                self.warn(
+                    Some(n.id),
+                    format!(
+                        "The custom widget \"{}\" has no function, so it draws a note instead.",
+                        n.name
+                    ),
+                );
             } else if !is_function_path(function) {
-                self.warnings.push(format!(
+                self.warn(Some(n.id), format!(
                     "The function \"{function}\" of the custom widget \"{}\" is not a path (such as crate::widgets::chart), so it draws a note instead.",
                     n.name
                 ));
@@ -466,7 +477,7 @@ impl Plan {
             match camel(action) {
                 Some(variant) => {
                     if self.row_actions.contains(&variant) && !self.rows.contains_key(&n.id) {
-                        self.warnings.push(format!(
+                        self.warn(Some(n.id), format!(
                             "The action \"{action}\" is raised inside repeated rows, where it says which row; the button \"{}\" outside them raises nothing.",
                             n.name
                         ));
@@ -477,7 +488,7 @@ impl Plan {
                     }
                     self.node_action.insert(n.id, variant);
                 }
-                None => self.warnings.push(format!(
+                None => self.warn(Some(n.id), format!(
                     "The action \"{action}\" has no letters or digits, so the button \"{}\" raises nothing.",
                     n.name
                 )),
@@ -496,18 +507,19 @@ impl Plan {
             if shortcut.trim().is_empty() {
                 continue;
             }
-            let shortcut = match angland_model::parse_shortcut(shortcut) {
-                Ok(s) => s,
-                Err(why) => {
-                    self.warnings.push(format!(
+            let shortcut =
+                match angland_model::parse_shortcut(shortcut) {
+                    Ok(s) => s,
+                    Err(why) => {
+                        self.warn(Some(n.id), format!(
                         "The shortcut \"{shortcut}\" of the button \"{}\" is ignored: {why}.",
                         n.name
                     ));
-                    continue;
-                }
-            };
+                        continue;
+                    }
+                };
             if !self.node_action.contains_key(&n.id) {
-                self.warnings.push(format!(
+                self.warn(Some(n.id), format!(
                     "The button \"{}\" has the shortcut {} but raises no action ({}), so the shortcut does nothing.",
                     n.name,
                     shortcut.label(),
@@ -516,7 +528,7 @@ impl Plan {
                 continue;
             }
             if let Some(first) = taken.get(&shortcut.label()) {
-                self.warnings.push(format!(
+                self.warn(Some(n.id), format!(
                     "The shortcut {} is also the shortcut of \"{first}\"; only the one drawn first answers to it.",
                     shortcut.label()
                 ));
@@ -576,7 +588,7 @@ impl Plan {
                     None => (binding.to_owned(), format!("state.{binding}")),
                 };
                 match types.get(&key) {
-                    Some((other, first)) if *other != ty.rust() => self.warnings.push(format!(
+                    Some((other, first)) if *other != ty.rust() => self.warn(Some(n.id), format!(
                         "The binding \"{binding}\" is a {other} for \"{first}\" and a {} for \"{}\"; one of them will not compile.",
                         ty.rust(),
                         n.name
@@ -589,7 +601,7 @@ impl Plan {
                 self.place.insert(n.id, place);
                 continue;
             }
-            self.warnings.push(if binding.is_empty() {
+            self.warn(Some(n.id), if binding.is_empty() {
                 format!(
                     "The {} \"{}\" has no binding, so what is typed or chosen in it is not kept.",
                     n.widget.kind().name().to_lowercase(),
@@ -611,7 +623,7 @@ impl Plan {
         paths.sort();
         for p in &paths {
             if let Some(longer) = paths.iter().find(|q| q.starts_with(&format!("{p}."))) {
-                self.warnings.push(format!(
+                self.warn(None, format!(
                     "The binding \"{p}\" is a value, and \"{longer}\" is a field inside it; one of them will not compile."
                 ));
             }
@@ -660,10 +672,10 @@ impl Plan {
                     Ok(code) => {
                         self.gates.insert((n.id, visible), code);
                     }
-                    Err(why) => self.warnings.push(format!(
-                        "The {what} condition of \"{}\" is ignored: {why}.",
-                        n.name
-                    )),
+                    Err(why) => self.warn(
+                        Some(n.id),
+                        format!("The {what} condition of \"{}\" is ignored: {why}.", n.name),
+                    ),
                 }
             }
         }
