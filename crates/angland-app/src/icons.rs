@@ -34,6 +34,7 @@ pub(crate) fn of(kind: Kind) -> &'static str {
         Kind::Spacer => icon::ARROWS_OUT_LINE_VERTICAL,
         Kind::Image => icon::IMAGE,
         Kind::Custom => icon::PUZZLE_PIECE,
+        Kind::Use => icon::CUBE,
     }
 }
 

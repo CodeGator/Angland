@@ -131,6 +131,11 @@ quotes; git has those.
   `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
   release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.3.0
   once 0.4.0 is released. `cargo deny` not run with the new dependencies (`ureq`, `sha2`, `windows-registry`).
+- **Components (roadmap 3, step 1 of 5 done, not yet in any UI):** `angland-model/src/component.rs` and
+  `Document::components` (see the roadmap for the plan). A `Widget::Use` is a leaf; `Kind::Use` is not in
+  `Kind::ALL`. `Document::get/get_mut/parent_of/walk_all` cover the components' trees as well as the
+  design's; `walk` is the design only. Until steps 2 and 3 the runtime and generated code draw a use as "?".
+  Limits (checked on load): 256 components, 32 inputs, 20,000 widgets once all is put in, no cycles.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

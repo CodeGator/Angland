@@ -4,13 +4,31 @@ What Angland could do next to be more useful in a Rust project, in the order to 
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
 references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 5 and
-7 are done and gone.
+7 are done and gone. Items 9 to 15 were added in December 2026; item 3 is the one under way.
 
 ## 3. Reusable components and several files
 
 *Missing:* a design is one file, and anything the designer does not know must be a Custom node.
 
 Reusable components, and designs split over several files, follow from the Custom node.
+
+*Under way: components inside the file (owner's choices, December 2026).* A document has a list of
+components; each is a small tree with a name and its inputs. The inputs are **values** (text that
+is put where a widget's text says `{name}`) and **data slots** (a name the component's widgets bind
+to; each use says which of the program's own fields it stands for). A component is placed with a
+new `Use` node, like Repeated rows' children it is drawn by the designer by copying the component's
+tree with the slots and values filled in. In generated code each component is one function that
+takes the values and a `&mut` for each slot. Several files (importing a component from another
+`.frx`) come later. The steps, each leaving the tests green:
+
+1. Model (**done**): `Component`, `Param`, `Widget::Use`, saved in the file, checks on load. Copy and
+   paste of a use between documents is not done (step 4).
+2. Runtime: drawing a `Use` by expanding the component with its inputs filled in.
+3. Codegen: one function per component, the calls, names and types of slots; compiled and compared
+   with the designer in `angland-codegen-check`.
+4. Designer: "Make component" from a selection, the palette lists components, the inspector edits a
+   use's inputs, and "Edit component" opens the component's own tree on the canvas.
+5. Guide, sample (`samples/components.frx`), and the handoff.
 
 *Option, not yet planned: named custom controls.* A control is declared once (name, icon, the Rust
 function, and a few typed properties, perhaps in a registry file in the project). It
@@ -19,10 +37,11 @@ generated code passes them to the function. The designer still draws a labelled 
 it cannot run the program's code; drawing the real control would need a plug-in or a project-specific
 designer, which is far larger.
 
-## 4. Tables and rich text
+## 4. Tables, menus and rich text
 
 *Missing:* tables (repeated rows from a `Vec` exist now, so a table is rows laid out in a grid with
-a header), and rich text beyond labels.
+a header), menus (a menu bar with items that raise actions, as most desktop egui programs have),
+and rich text beyond labels.
 
 ## 6. Live loading in generated code
 
@@ -33,6 +52,45 @@ generated code can't have it.
 file itself and draw it through the runtime, keeping one call in the program. Custom widgets and
 bindings to the program's own types would still be lost in that mode (Custom widgets show as
 boxes). Also missing: a screen test per file of a multi-file design (item 3).
+
+## 9. Design checks on the canvas
+
+*Missing:* the warnings about a design (a binding used with two types, a button with no action, a
+shortcut used twice, a condition that means nothing) only appear in generated code and the CLI.
+Showing them in the designer, beside the widget they are about, would catch them while designing.
+
+## 10. Live reload that is easy to adopt
+
+*Missing:* `Reloader` and `examples/live` exist, but using them takes reading the example. A short,
+documented workflow (a dependency line and a few lines of code, the designer and the program side by
+side) would make the edit loop the first thing a new user finds. Related to item 6.
+
+## 11. Verifying a design in the user's own CI
+
+*Missing:* `angland-codegen-check` compiles every sample and compares the generated code with the
+designer, but only for this repository's samples. A command (`angland-cli verify`) that does the
+same for a user's own designs would let them put it in their CI.
+
+## 12. Accessibility
+
+*Missing:* widgets have no accessible name or role of their own. egui supports AccessKit; a label
+and role per widget, written into the generated code, would make the programs it makes usable with a
+screen reader.
+
+## 13. Closing the browser tab with unsaved work
+
+*Missing:* closing a tab is unguarded (the desktop program asks first). It needs a `beforeunload`
+handler. Noted in the handoff too.
+
+## 14. A history panel
+
+*Missing:* undo is by snapshot, one step at a time. A list of the steps, to jump to any of them, is
+a small addition to the same history.
+
+## 15. Translation files
+
+*Missing:* generated code calls the user's translate function on every text, but there is no way to
+get the list of texts out. Exporting the keys (a `.po` or JSON file) would complete the loop.
 
 ## 8. Reaching other projects
 

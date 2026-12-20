@@ -4,8 +4,13 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::component::{
+    Component, ComponentId, MAX_COMPONENTS, MAX_EXPANDED_NODES, MAX_PARAMS, Param, ParamKind,
+    is_param_name,
+};
 use crate::gate::Gate;
 use crate::layout::{Layout, Size};
+use crate::paths::is_binding_path;
 use crate::style::Style;
 use crate::theme::Theme;
 use crate::widget::{Kind, Widget};
@@ -250,10 +255,15 @@ pub struct Document {
     /// Pictures kept in the document, for image widgets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<EmbeddedImage>,
+    /// Pieces of design made once and used many times (see [`Component`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    components: Vec<Component>,
     /// The top of the tree; always a container.
     pub root: Node,
     #[serde(skip)]
     next_id: u64,
+    #[serde(skip)]
+    next_component: u64,
 }
 
 impl Default for Document {
@@ -272,6 +282,7 @@ impl Document {
             root_type: String::new(),
             translate_with: String::new(),
             images: Vec::new(),
+            components: Vec::new(),
             root: Node {
                 id: NodeId(0),
                 name: "Root".into(),
@@ -288,6 +299,7 @@ impl Document {
                 children: Vec::new(),
             },
             next_id: 1,
+            next_component: 1,
         }
     }
 
@@ -295,7 +307,7 @@ impl Document {
     /// itself.
     #[must_use]
     pub fn repeat_of(&self, id: NodeId) -> Option<&Node> {
-        let path = self.root.path_to(id)?;
+        let path = self.roots().find_map(|r| r.path_to(id))?;
         path[..path.len() - 1]
             .iter()
             .rev()
@@ -384,11 +396,59 @@ impl Document {
         depth
     }
 
+    /// The component whose tree holds `id`, if it is in one.
+    fn component_holding(&self, id: NodeId) -> Option<ComponentId> {
+        self.components
+            .iter()
+            .find(|c| c.root.find(id).is_some())
+            .map(|c| c.id)
+    }
+
+    /// Whether the component `from` is, or uses (through other components too), the component
+    /// `target`.
+    fn component_reaches(&self, from: ComponentId, target: ComponentId) -> bool {
+        let mut seen = HashSet::new();
+        let mut todo = vec![from];
+        while let Some(id) = todo.pop() {
+            if id == target {
+                return true;
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(c) = self.component(id) {
+                c.root.walk(&mut |n| {
+                    if let Widget::Use { component, .. } = n.widget {
+                        todo.push(component);
+                    }
+                });
+            }
+        }
+        false
+    }
+
     /// Why `node` can't go inside `parent`, if it can't: repeated rows hold neither more rows nor
     /// anything that floats over the rest (it would be there once for every row).
     fn placement_problem(&self, node: &Node, parent: NodeId) -> Option<&'static str> {
         if self.depth_of(parent) + node.levels() > MAX_DEPTH {
             return Some("layouts can't be nested that deep");
+        }
+        if let Some(inside) = self.component_holding(parent) {
+            // A component is used many times over, and can't hold what is drawn once, or rows
+            // (whose list the component has no way to name), or itself.
+            let mut problem = None;
+            node.walk(&mut |n| {
+                if n.widget.is_floating() || matches!(n.widget, Widget::Repeat { .. }) {
+                    problem = Some("a component can't hold a window, dialog, panel or rows");
+                } else if let Widget::Use { component, .. } = n.widget
+                    && self.component_reaches(component, inside)
+                {
+                    problem = Some("a component can't be used inside itself");
+                }
+            });
+            if problem.is_some() {
+                return problem;
+            }
         }
         let in_rows = self
             .get(parent)
@@ -454,7 +514,7 @@ impl Document {
     #[must_use]
     pub fn unique_name(&self, kind: Kind) -> String {
         let mut taken = HashSet::new();
-        self.walk(|n| {
+        self.walk_all(|n| {
             taken.insert(n.name.as_str());
         });
         let mut number = 1;
@@ -476,20 +536,23 @@ impl Document {
     /// The node with this id.
     #[must_use]
     pub fn get(&self, id: NodeId) -> Option<&Node> {
-        self.root.find(id)
+        self.roots().find_map(|r| r.find(id))
     }
 
     /// The node with this id, for editing its name or widget. Don't change `children` directly:
     /// use [`Document::insert`] and the other operations, which keep the tree valid.
     pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
-        self.root.find_mut(id)
+        if self.root.find(id).is_some() {
+            return self.root.find_mut(id);
+        }
+        self.components.iter_mut().find_map(|c| c.root.find_mut(id))
     }
 
     /// The parent of a node and the node's position among its siblings. The root has none.
     #[must_use]
     pub fn parent_of(&self, id: NodeId) -> Option<(NodeId, usize)> {
         let mut found = None;
-        self.root.walk(&mut |n| {
+        self.walk_all(|n| {
             if let Some(i) = n.children.iter().position(|c| c.id == id) {
                 found = Some((n.id, i));
             }
@@ -497,9 +560,22 @@ impl Document {
         found
     }
 
-    /// Calls `f` on every node, parents before children.
+    /// Calls `f` on every node of the design itself, parents before children. What is inside the
+    /// components is not included (see [`Document::walk_all`]).
     pub fn walk<'a>(&'a self, mut f: impl FnMut(&'a Node)) {
         self.root.walk(&mut f);
+    }
+
+    /// Calls `f` on every node of the design and of every component.
+    pub fn walk_all<'a>(&'a self, mut f: impl FnMut(&'a Node)) {
+        for r in self.roots() {
+            r.walk(&mut f);
+        }
+    }
+
+    /// The top of the design, then the top of each component.
+    fn roots(&self) -> impl Iterator<Item = &Node> {
+        std::iter::once(&self.root).chain(self.components.iter().map(|c| &c.root))
     }
 
     /// Calls `f` on every node that is not inside repeated rows (the Repeat itself is called, what
@@ -520,7 +596,7 @@ impl Document {
     /// If `parent` is missing or is not a container, or an id in `node` is already used.
     pub fn insert(&mut self, parent: NodeId, index: usize, node: Node) -> Result<(), Error> {
         let mut used = HashSet::new();
-        self.walk(|n| {
+        self.walk_all(|n| {
             used.insert(n.id);
         });
         let mut clash = false;
@@ -620,7 +696,7 @@ impl Document {
         index: usize,
     ) -> Result<(), Error> {
         let mut ordered = Vec::new();
-        self.walk(|n| {
+        self.walk_all(|n| {
             if ids.contains(&n.id) {
                 ordered.push(n.id);
             }
@@ -763,8 +839,12 @@ impl Document {
         let mut max = 0;
         doc.theme.clamp();
         doc.root.clamp_layouts();
+        for c in &mut doc.components {
+            c.root.clamp_layouts();
+        }
+        doc.check_components()?;
         let root_id = doc.root.id;
-        doc.walk(|n| {
+        doc.walk_all(|n| {
             if n.id != root_id
                 && n.children
                     .iter()
@@ -807,13 +887,347 @@ impl Document {
             return Err(Error::Invalid(p));
         }
         doc.next_id = max + 1;
+        doc.next_component = doc.components.iter().map(|c| c.id.0).max().unwrap_or(0) + 1;
         Ok(doc)
     }
+
+    // ----- Components -----
+
+    /// The components, in the order they were made.
+    #[must_use]
+    pub fn components(&self) -> &[Component] {
+        &self.components
+    }
+
+    /// The component with this id.
+    #[must_use]
+    pub fn component(&self, id: ComponentId) -> Option<&Component> {
+        self.components.iter().find(|c| c.id == id)
+    }
+
+    /// The component with this id, to change its name. Its inputs are changed with
+    /// [`Document::set_params`] and what is in it with the operations on nodes.
+    pub fn component_mut(&mut self, id: ComponentId) -> Option<&mut Component> {
+        self.components.iter_mut().find(|c| c.id == id)
+    }
+
+    /// The component whose tree starts at `root`.
+    #[must_use]
+    pub fn component_rooted_at(&self, root: NodeId) -> Option<&Component> {
+        self.components.iter().find(|c| c.root.id == root)
+    }
+
+    /// Makes a component of `root`, a layout that is not in the tree and has ids of its own, and
+    /// gives its id.
+    ///
+    /// # Errors
+    /// If the name is empty or taken, there are too many components, `root` is not a layout, an id
+    /// in it is in use, or it holds a window, dialog, panel or rows.
+    pub fn add_component(&mut self, name: &str, root: Node) -> Result<ComponentId, Error> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::NotAllowed("a component needs a name"));
+        }
+        if self.component_name_taken(name, None) {
+            return Err(Error::NotAllowed("another component has that name"));
+        }
+        if self.components.len() >= MAX_COMPONENTS {
+            return Err(Error::NotAllowed("there are too many components"));
+        }
+        if !root.widget.is_container() {
+            return Err(Error::NotAllowed("a component is made of a layout"));
+        }
+        if matches!(root.widget, Widget::Repeat { .. }) || root.widget.is_floating() {
+            return Err(Error::NotAllowed(
+                "a component can't be a window, dialog, panel or rows",
+            ));
+        }
+        let mut used = HashSet::new();
+        self.walk_all(|n| {
+            used.insert(n.id);
+        });
+        let mut problem = None;
+        root.walk(&mut |n| {
+            if used.contains(&n.id) {
+                problem = Some("that widget's id is already in use");
+            } else if n.widget.is_floating() || matches!(n.widget, Widget::Repeat { .. }) {
+                problem = Some("a component can't hold a window, dialog, panel or rows");
+            } else if let Widget::Use { component, .. } = n.widget
+                && self.component(component).is_none()
+            {
+                problem = Some("that widget uses a component that is not there");
+            }
+        });
+        if let Some(why) = problem {
+            return Err(Error::NotAllowed(why));
+        }
+        let id = ComponentId(self.next_component);
+        self.next_component += 1;
+        self.components.push(Component {
+            id,
+            name: name.to_owned(),
+            params: Vec::new(),
+            root,
+        });
+        Ok(id)
+    }
+
+    /// Whether a component other than `except` is called `name` (the case of letters is ignored).
+    #[must_use]
+    pub fn component_name_taken(&self, name: &str, except: Option<ComponentId>) -> bool {
+        self.components
+            .iter()
+            .any(|c| Some(c.id) != except && c.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Takes a component away, and gives it back with what is in it.
+    ///
+    /// # Errors
+    /// If there is no such component or it is still used somewhere.
+    pub fn remove_component(&mut self, id: ComponentId) -> Result<Component, Error> {
+        let index = self
+            .components
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or(Error::NoSuchNode)?;
+        if !self.uses_of(id).is_empty() {
+            return Err(Error::NotAllowed("the component is still used"));
+        }
+        Ok(self.components.remove(index))
+    }
+
+    /// Every use of the component, wherever it is.
+    #[must_use]
+    pub fn uses_of(&self, id: ComponentId) -> Vec<NodeId> {
+        let mut found = Vec::new();
+        self.walk_all(|n| {
+            if matches!(n.widget, Widget::Use { component, .. } if component == id) {
+                found.push(n.id);
+            }
+        });
+        found
+    }
+
+    /// Gives a component new inputs. What the uses were given for an input that has gone is
+    /// forgotten; the widgets inside the component keep the names they have.
+    ///
+    /// # Errors
+    /// If there is no such component, there are too many inputs, a name is not a Rust name or is
+    /// used twice.
+    pub fn set_params(&mut self, id: ComponentId, params: Vec<Param>) -> Result<(), Error> {
+        check_params(&params).map_err(Error::Invalid)?;
+        self.component_mut(id)
+            .ok_or(Error::NoSuchNode)?
+            .params
+            .clone_from(&params);
+        let mut uses = self.uses_of(id);
+        uses.dedup();
+        for use_id in uses {
+            if let Some(Widget::Use { args, .. }) = self.get_mut(use_id).map(|n| &mut n.widget) {
+                args.retain(|a| params.iter().any(|p| p.name == a.param));
+            }
+        }
+        Ok(())
+    }
+
+    /// A new use of a component, not yet in the tree, with an id of its own.
+    pub fn create_use(&mut self, component: ComponentId) -> Option<Node> {
+        self.component(component)?;
+        let mut node = self.create(Kind::Use);
+        node.widget = Widget::Use {
+            component,
+            args: Vec::new(),
+        };
+        Some(node)
+    }
+
+    /// The tree a use stands for: its component's, with the use's inputs filled in. `None` for a
+    /// node that is not a use of a component that is there.
+    #[must_use]
+    pub fn expand_use(&self, node: &Node) -> Option<Node> {
+        let Widget::Use { component, args } = &node.widget else {
+            return None;
+        };
+        let c = self.component(*component)?;
+        Some(c.expand(args, &|id, name| {
+            self.component(id)?.param(name).map(|p| p.kind)
+        }))
+    }
+
+    /// Looks over the components and what uses them, on loading.
+    fn check_components(&self) -> Result<(), Error> {
+        let bad = |why: String| Err(Error::Invalid(why));
+        if self.components.len() > MAX_COMPONENTS {
+            return bad(format!("more than {MAX_COMPONENTS} components"));
+        }
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        for c in &self.components {
+            if c.id.0 == 0 || !ids.insert(c.id) {
+                return bad(format!("the component id {} is used twice", c.id.0));
+            }
+            if c.name.trim().is_empty() || !names.insert(c.name.to_ascii_lowercase()) {
+                return bad(format!(
+                    "the component name \"{}\" is empty or used twice",
+                    c.name
+                ));
+            }
+            check_params(&c.params)
+                .map_err(|e| Error::Invalid(format!("component \"{}\": {e}", c.name)))?;
+            if !c.root.widget.is_container() {
+                return bad(format!(
+                    "the component \"{}\" is not made of a layout",
+                    c.name
+                ));
+            }
+            if c.root.levels() > MAX_DEPTH + 1 {
+                return bad(format!("the component \"{}\" is nested too deep", c.name));
+            }
+            let mut problem = None;
+            c.root.walk(&mut |n| {
+                if n.widget.is_floating() || matches!(n.widget, Widget::Repeat { .. }) {
+                    problem = Some(format!(
+                        "\"{}\" is a window, dialog, panel or rows inside component \"{}\"",
+                        n.name, c.name
+                    ));
+                }
+            });
+            if let Some(p) = problem {
+                return bad(p);
+            }
+        }
+        // Every use names a component that is there, and gives only inputs it has.
+        let mut problem = None;
+        self.walk_all(|n| {
+            let Widget::Use { component, args } = &n.widget else {
+                return;
+            };
+            let Some(c) = self.component(*component) else {
+                problem = Some(format!("\"{}\" uses a component that is not there", n.name));
+                return;
+            };
+            for a in args {
+                match c.param(&a.param) {
+                    None => {
+                        problem = Some(format!(
+                            "\"{}\" gives \"{}\", which component \"{}\" does not have",
+                            n.name, a.param, c.name
+                        ));
+                    }
+                    Some(p)
+                        if p.kind == ParamKind::Slot
+                            && !a.value.is_empty()
+                            && !is_binding_path(&a.value) =>
+                    {
+                        problem = Some(format!(
+                            "\"{}\" gives \"{}\" the field \"{}\", which is not a name",
+                            n.name, a.param, a.value
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
+        });
+        if let Some(p) = problem {
+            return bad(p);
+        }
+        // No component uses itself, and what it all comes to is not huge.
+        let mut done: std::collections::HashMap<ComponentId, usize> =
+            std::collections::HashMap::new();
+        let mut open = Vec::new();
+        for c in &self.components {
+            self.expanded_size(c.id, &mut done, &mut open)?;
+        }
+        let mut total = 0usize;
+        let mut problem = None;
+        self.root.walk(&mut |n| {
+            total = total.saturating_add(1);
+            if let Widget::Use { component, .. } = n.widget {
+                match self.expanded_size(component, &mut done, &mut open) {
+                    Ok(size) => total = total.saturating_add(size),
+                    Err(e) => problem = Some(e),
+                }
+            }
+        });
+        if let Some(e) = problem {
+            return Err(e);
+        }
+        if total > MAX_EXPANDED_NODES {
+            return bad(format!(
+                "the design comes to more than {MAX_EXPANDED_NODES} widgets once its components are put in"
+            ));
+        }
+        Ok(())
+    }
+
+    /// How many widgets a component comes to with the components it uses put in; an error if it
+    /// uses itself or comes to too many.
+    fn expanded_size(
+        &self,
+        id: ComponentId,
+        done: &mut std::collections::HashMap<ComponentId, usize>,
+        open: &mut Vec<ComponentId>,
+    ) -> Result<usize, Error> {
+        if let Some(&size) = done.get(&id) {
+            return Ok(size);
+        }
+        let Some(c) = self.component(id) else {
+            return Ok(0);
+        };
+        if open.contains(&id) {
+            return Err(Error::Invalid(format!(
+                "the component \"{}\" uses itself",
+                c.name
+            )));
+        }
+        open.push(id);
+        let mut size = 0usize;
+        let mut failed = None;
+        c.root.walk(&mut |n| {
+            size = size.saturating_add(1);
+            if let Widget::Use { component, .. } = n.widget {
+                match self.expanded_size(component, done, open) {
+                    Ok(inner) => size = size.saturating_add(inner),
+                    Err(e) => failed = Some(e),
+                }
+            }
+        });
+        open.pop();
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        if size > MAX_EXPANDED_NODES {
+            return Err(Error::Invalid(format!(
+                "the component \"{}\" comes to more than {MAX_EXPANDED_NODES} widgets",
+                c.name
+            )));
+        }
+        done.insert(id, size);
+        Ok(size)
+    }
+}
+
+/// Whether `params` are fit to be a component's inputs; why not if they are not.
+fn check_params(params: &[Param]) -> Result<(), String> {
+    if params.len() > MAX_PARAMS {
+        return Err(format!("more than {MAX_PARAMS} inputs"));
+    }
+    let mut seen = HashSet::new();
+    for p in params {
+        if !is_param_name(&p.name) {
+            return Err(format!("\"{}\" is not a name an input can have", p.name));
+        }
+        if !seen.insert(p.name.as_str()) {
+            return Err(format!("the input \"{}\" is there twice", p.name));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::Arg;
 
     /// A document with a Label and a Horizontal layout holding a Button, under the root.
     fn sample() -> (Document, NodeId, NodeId, NodeId) {
@@ -1390,5 +1804,328 @@ mod tests {
         let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
         assert_eq!(back.root.children[0].enabled, doc.root.children[0].enabled);
         assert_eq!(back.root.children[0].visible, Gate::Never);
+    }
+
+    // ----- Components -----
+
+    /// A document with a component "Field" (a label saying `{caption}` and a text box bound to the
+    /// slot `value`), and a use of it in the root giving "Name" and the field `user.name`.
+    fn with_field() -> (Document, ComponentId, NodeId) {
+        let mut doc = Document::new();
+        let mut body = doc.create(Kind::Horizontal);
+        let mut label = doc.create(Kind::Label);
+        if let Widget::Label { text, .. } = &mut label.widget {
+            *text = "{caption}:".into();
+        }
+        let mut edit = doc.create(Kind::TextEdit);
+        if let Widget::TextEdit { binding, hint, .. } = &mut edit.widget {
+            *binding = "value".into();
+            *hint = "Type {caption}".into();
+        }
+        body.children.push(label);
+        body.children.push(edit);
+        let id = doc.add_component("Field", body).unwrap();
+        doc.set_params(
+            id,
+            vec![
+                Param {
+                    name: "caption".into(),
+                    kind: ParamKind::Text,
+                    default: "Value".into(),
+                },
+                Param {
+                    name: "value".into(),
+                    kind: ParamKind::Slot,
+                    default: String::new(),
+                },
+            ],
+        )
+        .unwrap();
+        let mut used = doc.create_use(id).unwrap();
+        used.widget = Widget::Use {
+            component: id,
+            args: vec![
+                Arg {
+                    param: "caption".into(),
+                    value: "Name".into(),
+                },
+                Arg {
+                    param: "value".into(),
+                    value: "user.name".into(),
+                },
+            ],
+        };
+        let use_id = used.id;
+        doc.insert(doc.root.id, 0, used).unwrap();
+        (doc, id, use_id)
+    }
+
+    #[test]
+    fn a_use_stands_for_its_component_with_the_inputs_filled_in() {
+        let (doc, id, use_id) = with_field();
+        let expanded = doc.expand_use(doc.get(use_id).unwrap()).unwrap();
+        assert!(
+            matches!(&expanded.children[0].widget, Widget::Label { text, .. } if text == "Name:")
+        );
+        match &expanded.children[1].widget {
+            Widget::TextEdit { binding, hint, .. } => {
+                assert_eq!(
+                    (binding.as_str(), hint.as_str()),
+                    ("user.name", "Type Name")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        // The component itself is not changed, and a use that gives nothing has the default text
+        // and keeps its own value.
+        let bare = doc.component(id).unwrap().expand(&[], &|_, _| None);
+        assert!(matches!(&bare.children[0].widget, Widget::Label { text, .. } if text == "Value:"));
+        assert!(
+            matches!(&bare.children[1].widget, Widget::TextEdit { binding, .. } if binding.is_empty())
+        );
+        assert!(
+            matches!(&doc.component(id).unwrap().root.children[0].widget,
+            Widget::Label { text, .. } if text == "{caption}:")
+        );
+    }
+
+    #[test]
+    fn a_slot_names_a_whole_field_path_and_a_condition_follows_it() {
+        let mut doc = Document::new();
+        let mut body = doc.create(Kind::Vertical);
+        let mut edit = doc.create(Kind::TextEdit);
+        if let Widget::TextEdit { binding, .. } = &mut edit.widget {
+            *binding = "account.name".into();
+        }
+        edit.visible = Gate::When(crate::gate::Condition {
+            binding: "account.name".into(),
+            test: crate::gate::Test::NotEmpty,
+            value: String::new(),
+        });
+        body.children.push(edit);
+        let id = doc.add_component("Account", body).unwrap();
+        doc.set_params(
+            id,
+            vec![Param {
+                name: "account".into(),
+                kind: ParamKind::Slot,
+                default: String::new(),
+            }],
+        )
+        .unwrap();
+        let args = [Arg {
+            param: "account".into(),
+            value: "users.first".into(),
+        }];
+        let out = doc
+            .component(id)
+            .unwrap()
+            .expand(&args, &|_, _| Some(ParamKind::Slot));
+        let child = &out.children[0];
+        assert_eq!(child.widget.binding(), Some("users.first.name"));
+        assert!(matches!(&child.visible, Gate::When(c) if c.binding == "users.first.name"));
+    }
+
+    #[test]
+    fn components_are_saved_and_read_back_and_nodes_in_them_are_found_like_any_other() {
+        let (doc, id, use_id) = with_field();
+        let text = doc.to_ron().unwrap();
+        let back = Document::from_ron(&text).unwrap();
+        assert_eq!(back, doc);
+        let inner = back.component(id).unwrap().root.children[0].id;
+        assert!(back.get(inner).is_some());
+        assert_eq!(
+            back.parent_of(inner).map(|p| p.0),
+            Some(back.component(id).unwrap().root.id)
+        );
+        assert_eq!(back.uses_of(id), vec![use_id]);
+        // New ids do not clash with those inside components.
+        let mut back = back;
+        let fresh = back.create(Kind::Label);
+        assert!(back.get(fresh.id).is_none());
+        let mut seen = HashSet::new();
+        back.walk_all(|n| assert!(seen.insert(n.id)));
+        assert!(!seen.contains(&fresh.id));
+    }
+
+    #[test]
+    fn what_is_in_a_component_can_be_edited_with_the_usual_operations() {
+        let (mut doc, id, _) = with_field();
+        let root = doc.component(id).unwrap().root.id;
+        let button = doc.create(Kind::Button);
+        let button_id = button.id;
+        doc.insert(root, 1, button).unwrap();
+        assert_eq!(doc.component(id).unwrap().root.children.len(), 3);
+        assert!(doc.duplicate(button_id).is_some());
+        doc.shift(button_id, -1);
+        assert!(doc.remove(button_id).is_some());
+        // Nothing that is drawn once, or is rows, goes in.
+        for kind in [Kind::Window, Kind::Modal, Kind::Panel, Kind::Repeat] {
+            let node = doc.create(kind);
+            assert!(doc.insert(root, 0, node).is_err(), "{kind:?}");
+        }
+        // A component is not used inside itself, or inside one that uses it.
+        let own = doc.create_use(id).unwrap();
+        assert!(doc.insert(root, 0, own).is_err());
+        let outer_root = doc.create(Kind::Vertical);
+        let outer = doc.add_component("Outer", outer_root).unwrap();
+        let outer_root = doc.component(outer).unwrap().root.id;
+        let field_use = doc.create_use(id).unwrap();
+        doc.insert(outer_root, 0, field_use).unwrap();
+        let outer_use = doc.create_use(outer).unwrap();
+        assert!(doc.insert(root, 0, outer_use).is_err());
+    }
+
+    #[test]
+    fn a_component_in_use_is_not_removed_and_a_removed_input_is_forgotten() {
+        let (mut doc, id, use_id) = with_field();
+        assert!(doc.remove_component(id).is_err());
+        doc.set_params(
+            id,
+            vec![Param {
+                name: "caption".into(),
+                kind: ParamKind::Text,
+                default: String::new(),
+            }],
+        )
+        .unwrap();
+        assert!(matches!(&doc.get(use_id).unwrap().widget,
+            Widget::Use { args, .. } if args.len() == 1 && args[0].param == "caption"));
+        doc.remove(use_id).unwrap();
+        assert!(doc.remove_component(id).is_ok());
+        assert!(doc.components().is_empty());
+    }
+
+    #[test]
+    fn components_with_bad_names_or_inputs_are_refused() {
+        let mut doc = Document::new();
+        let body = || {
+            let mut d = Document::new();
+            d.create(Kind::Vertical)
+        };
+        assert!(doc.add_component("  ", body()).is_err());
+        let first = doc.create(Kind::Vertical);
+        let id = doc.add_component("Card", first).unwrap();
+        let same = doc.create(Kind::Vertical);
+        assert!(doc.add_component("card", same).is_err());
+        let leaf = doc.create(Kind::Label);
+        assert!(doc.add_component("Leaf", leaf).is_err());
+        for bad in ["", "a.b", "fn", "1x", "a b"] {
+            let params = vec![Param {
+                name: bad.into(),
+                kind: ParamKind::Text,
+                default: String::new(),
+            }];
+            assert!(doc.set_params(id, params).is_err(), "{bad}");
+        }
+        let twice = vec![
+            Param {
+                name: "a".into(),
+                kind: ParamKind::Text,
+                default: String::new(),
+            },
+            Param {
+                name: "a".into(),
+                kind: ParamKind::Slot,
+                default: String::new(),
+            },
+        ];
+        assert!(doc.set_params(id, twice).is_err());
+    }
+
+    #[test]
+    fn a_file_with_broken_components_is_refused() {
+        let (doc, id, use_id) = with_field();
+        let refuse = |edit: &dyn Fn(&mut Document), why: &str| {
+            let mut bad = doc.clone();
+            edit(&mut bad);
+            let text = bad.to_ron().unwrap();
+            let err = Document::from_ron(&text).expect_err(why).to_string();
+            assert!(err.contains(why), "{why}: {err}");
+        };
+        refuse(
+            &|d| {
+                d.get_mut(use_id).unwrap().widget = Widget::Use {
+                    component: ComponentId(99),
+                    args: vec![],
+                }
+            },
+            "not there",
+        );
+        refuse(
+            &|d| {
+                d.get_mut(use_id).unwrap().widget = Widget::Use {
+                    component: id,
+                    args: vec![Arg {
+                        param: "nope".into(),
+                        value: "x".into(),
+                    }],
+                }
+            },
+            "does not have",
+        );
+        refuse(
+            &|d| {
+                d.get_mut(use_id).unwrap().widget = Widget::Use {
+                    component: id,
+                    args: vec![Arg {
+                        param: "value".into(),
+                        value: "not a name!".into(),
+                    }],
+                }
+            },
+            "not a name",
+        );
+        refuse(
+            &|d| d.components[0].name = String::new(),
+            "empty or used twice",
+        );
+        refuse(
+            &|d| d.components[0].root.children[0].id = d.root.id,
+            "used twice",
+        );
+        refuse(
+            &|d| {
+                let panel = d.create(Kind::Panel);
+                d.components[0].root.children.push(panel);
+            },
+            "inside component",
+        );
+        // A component that uses itself.
+        refuse(
+            &|d| {
+                let own = d.create_use(id).unwrap();
+                d.components[0].root.children.push(own);
+            },
+            "uses itself",
+        );
+    }
+
+    #[test]
+    fn components_that_use_one_another_without_end_are_refused_before_they_are_drawn() {
+        // Each of 12 components uses the one before it three times: 3^12 widgets once all is put
+        // in, from a file of a few hundred.
+        let mut doc = Document::new();
+        let first = doc.create(Kind::Vertical);
+        let mut previous = doc.add_component("C0", first).unwrap();
+        for n in 1..12 {
+            let mut body = doc.create(Kind::Vertical);
+            for _ in 0..3 {
+                body.children.push(doc.create_use(previous).unwrap());
+            }
+            previous = doc.add_component(&format!("C{n}"), body).unwrap();
+        }
+        let top = doc.create_use(previous).unwrap();
+        doc.insert(doc.root.id, 0, top).unwrap();
+        let err = Document::from_ron(&doc.to_ron().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("more than"), "{err}");
+    }
+
+    #[test]
+    fn a_document_without_components_is_written_as_it_always_was() {
+        let (doc, ..) = sample();
+        assert!(!doc.to_ron().unwrap().contains("components"));
     }
 }

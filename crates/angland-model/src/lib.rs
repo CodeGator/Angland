@@ -5,6 +5,7 @@
 //! It is saved as RON ([`Document::to_ron`], [`Document::from_ron`]).
 
 mod clip;
+mod component;
 mod document;
 mod gate;
 mod history;
@@ -16,6 +17,10 @@ mod theme;
 mod widget;
 
 pub use clip::is_clip;
+pub use component::{
+    Arg, Component, ComponentId, MAX_COMPONENTS, MAX_EXPANDED_NODES, MAX_PARAMS, Param, ParamKind,
+    is_param_name,
+};
 pub use document::{Document, Error, FORMAT_VERSION, Node, NodeId};
 pub use document::{
     EmbeddedImage, MAX_DEPTH, MAX_FILE_BYTES, MAX_FONTS, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,

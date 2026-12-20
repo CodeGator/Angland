@@ -71,6 +71,9 @@ pub enum Kind {
     Image,
     /// A place where the program's own code draws.
     Custom,
+    /// A use of a component: a piece of design made once, placed here with its inputs given. It
+    /// is not in [`Kind::ALL`]: the palette lists the components themselves.
+    Use,
     /// A container that lays its children out top to bottom.
     Vertical,
     /// A container that lays its children out left to right.
@@ -149,6 +152,7 @@ impl Kind {
             Kind::Spacer => "Spacer",
             Kind::Image => "Image",
             Kind::Custom => "Custom",
+            Kind::Use => "Component",
             Kind::Vertical => "Vertical layout",
             Kind::Horizontal => "Horizontal layout",
             Kind::Grid => "Grid",
@@ -191,6 +195,7 @@ impl Kind {
             | Kind::Separator
             | Kind::Spacer
             | Kind::Image
+            | Kind::Use
             | Kind::Custom => Category::Display,
         }
     }
@@ -550,6 +555,15 @@ pub enum Widget {
         /// code calls it as `function(ui, state)`.
         function: String,
     },
+    /// A use of a component, with what it is given for each of its inputs.
+    Use {
+        /// The component.
+        component: crate::component::ComponentId,
+        /// What each input is given. An input not listed has its default (a text) or no field (a
+        /// slot).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args: Vec<crate::component::Arg>,
+    },
     /// Children top to bottom.
     Vertical {
         /// The gap between children, in points; the theme's if not set.
@@ -844,6 +858,10 @@ impl Widget {
             Kind::Image => Widget::Image {
                 image: String::new(),
             },
+            Kind::Use => Widget::Use {
+                component: crate::component::ComponentId(0),
+                args: Vec::new(),
+            },
             Kind::Custom => Widget::Custom {
                 function: String::new(),
             },
@@ -906,6 +924,7 @@ impl Widget {
             Widget::Spacer { .. } => Kind::Spacer,
             Widget::Image { .. } => Kind::Image,
             Widget::Custom { .. } => Kind::Custom,
+            Widget::Use { .. } => Kind::Use,
             Widget::Vertical { .. } => Kind::Vertical,
             Widget::Horizontal { .. } => Kind::Horizontal,
             Widget::Grid { .. } => Kind::Grid,
@@ -990,6 +1009,23 @@ impl Widget {
             | Widget::RadioGroup { binding, .. }
             | Widget::ProgressBar { binding, .. } => Some(binding),
             _ => None,
+        }
+    }
+
+    /// Calls `f` on each text of this widget that the user reads (not an address or a name), to
+    /// change it.
+    pub fn for_each_text_mut(&mut self, f: &mut dyn FnMut(&mut String)) {
+        match self {
+            Widget::Label { text, .. }
+            | Widget::Button { text, .. }
+            | Widget::Checkbox { text, .. }
+            | Widget::Hyperlink { text, .. } => f(text),
+            Widget::TextEdit { hint, .. } => f(hint),
+            Widget::Collapsing { title, .. } | Widget::Window { title, .. } => f(title),
+            Widget::ComboBox { options, .. } | Widget::RadioGroup { options, .. } => {
+                options.iter_mut().for_each(f);
+            }
+            _ => {}
         }
     }
 
@@ -1166,6 +1202,8 @@ impl Widget {
             Widget::Spacer { size } => vec![number("Size", size, 0.0, 512.0, 0.5)],
             Widget::Image { image } => vec![text("Image", image)],
             Widget::Custom { function } => vec![text("Function", function)],
+            // A use's inputs depend on its component, which the widget does not hold.
+            Widget::Use { .. } => Vec::new(),
             Widget::Vertical { spacing: s }
             | Widget::Horizontal { spacing: s }
             | Widget::Group { spacing: s } => vec![spacing(s)],
