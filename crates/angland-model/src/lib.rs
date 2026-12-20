@@ -9,6 +9,7 @@ mod component;
 mod document;
 mod gate;
 mod history;
+mod imports;
 mod layout;
 mod paths;
 mod shortcut;
@@ -28,6 +29,7 @@ pub use document::{
 };
 pub use gate::{Condition, Gate, Test, ValueKind};
 pub use history::History;
+pub use imports::{Import, ImportedName, MAX_IMPORTS};
 pub use layout::{Align, Content, Layout, Sides, Size};
 pub use paths::{is_binding_path, is_function_path, is_type_path, is_variant_name};
 pub use shortcut::{Shortcut, parse_shortcut};

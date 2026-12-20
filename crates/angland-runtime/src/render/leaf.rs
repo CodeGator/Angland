@@ -84,7 +84,11 @@ pub(super) fn leaf_body(
                     if let Some(size) = run.size {
                         rich = rich.size(size);
                     }
-                    ui.label(rich);
+                    if run.link.starts_with("https://") || run.link.starts_with("http://") {
+                        ui.hyperlink_to(rich, run.link.as_str());
+                    } else {
+                        ui.label(rich);
+                    }
                 }
             })
             .response

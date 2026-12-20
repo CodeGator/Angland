@@ -49,6 +49,9 @@ impl App {
         let images: Vec<String> = self.doc.images.iter().map(|i| i.name.clone()).collect();
         let mut import_image = false;
         let testable = self.doc.testable_bindings_from(Some(id));
+        // The properties a check is about are marked, and the one just opened is scrolled to.
+        let marked: Vec<&str> = self.findings.properties_of(id).collect();
+        let mut focus = self.focus_property.take();
         let Some(node) = self.doc.get_mut(id) else {
             return;
         };
@@ -79,7 +82,7 @@ impl App {
                 for prop in node.widget.props_mut() {
                     match prop {
                         Prop::Text { label, value } => {
-                            ui.label(label);
+                            property_label(ui, label, &marked, &mut focus);
                             if label == "Shortcut" {
                                 // Said as it is typed: a mistake is ignored when the program runs.
                                 ui.vertical(|ui| {
@@ -228,14 +231,10 @@ impl App {
                 .num_columns(2)
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
-                    gate_row(ui, "Shown", ("visible", id.0), &mut node.visible, &testable);
-                    gate_row(
-                        ui,
-                        "Enabled",
-                        ("enabled", id.0),
-                        &mut node.enabled,
-                        &testable,
-                    );
+                    property_label(ui, "Shown", &marked, &mut focus);
+                    gate_row(ui, ("visible", id.0), &mut node.visible, &testable);
+                    property_label(ui, "Enabled", &marked, &mut focus);
+                    gate_row(ui, ("enabled", id.0), &mut node.enabled, &testable);
                 });
         }
 
@@ -573,14 +572,24 @@ fn sides_rows(ui: &mut Ui, label: &str, sides: &mut Sides) {
 }
 
 /// One row of the Behaviour section: "always", "never", or "when a value passes a test".
-fn gate_row(
-    ui: &mut Ui,
-    label: &str,
-    salt: (&str, u64),
-    gate: &mut Gate,
-    testable: &[(String, ValueKind)],
-) {
-    ui.label(label);
+/// A property's name, marked if a check is about it, and scrolled into view if it is the one the
+/// user just came for.
+fn property_label(ui: &mut Ui, label: &str, marked: &[&str], focus: &mut Option<&'static str>) {
+    let response = if marked.contains(&label) {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!("{} {label}", egui_phosphor::regular::WARNING),
+        )
+    } else {
+        ui.label(label)
+    };
+    if *focus == Some(label) {
+        response.scroll_to_me(Some(egui::Align::Center));
+        *focus = None;
+    }
+}
+
+fn gate_row(ui: &mut Ui, salt: (&str, u64), gate: &mut Gate, testable: &[(String, ValueKind)]) {
     ui.vertical(|ui| {
         let name = match gate {
             Gate::Always => "Always",
@@ -708,6 +717,11 @@ fn runs_ui(ui: &mut Ui, id: u64, runs: &mut Vec<angland_model::Run>) {
                             }
                         }
                     });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut run.link)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Link (https://…), if it is one"),
+                    );
                     ui.horizontal(|ui| {
                         let mut own = run.color.is_some();
                         if ui

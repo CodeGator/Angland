@@ -24,9 +24,8 @@ fn main() {
                 .expect("a name")
                 .to_string_lossy()
                 .replace('-', "_");
-            let text = std::fs::read_to_string(&path).expect("readable");
-            let doc = angland_model::Document::from_ron(&text)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let doc =
+                angland_model::Document::load_file_strict(&path).unwrap_or_else(|e| panic!("{e}"));
             write(&out_dir, &name, &doc);
             names.push(name);
         }

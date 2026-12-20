@@ -261,15 +261,23 @@ pub struct Document {
     /// Pictures kept in the document, for image widgets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<EmbeddedImage>,
-    /// Pieces of design made once and used many times (see [`Component`]).
+    /// Pieces of design made once and used many times (see [`Component`]). Those brought in from
+    /// other files are not saved here (see `imports`).
+    #[serde(
+        default,
+        serialize_with = "crate::imports::own_only",
+        skip_serializing_if = "crate::imports::none_own"
+    )]
+    pub(crate) components: Vec<Component>,
+    /// Other design files whose components this one uses (see [`Import`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    components: Vec<Component>,
+    pub(crate) imports: Vec<crate::imports::Import>,
     /// The top of the tree; always a container.
     pub root: Node,
     #[serde(skip)]
-    next_id: u64,
+    pub(crate) next_id: u64,
     #[serde(skip)]
-    next_component: u64,
+    pub(crate) next_component: u64,
 }
 
 impl Default for Document {
@@ -289,6 +297,7 @@ impl Document {
             translate_with: String::new(),
             images: Vec::new(),
             components: Vec::new(),
+            imports: Vec::new(),
             root: Node {
                 id: NodeId(0),
                 name: "Root".into(),
@@ -871,6 +880,7 @@ impl Document {
             c.root.clamp_layouts();
         }
         doc.check_components()?;
+        doc.check_imports()?;
         let root_id = doc.root.id;
         doc.walk_all(|n| {
             if n.id != root_id
@@ -915,7 +925,18 @@ impl Document {
             return Err(Error::Invalid(p));
         }
         doc.next_id = max + 1;
-        doc.next_component = doc.components.iter().map(|c| c.id.0).max().unwrap_or(0) + 1;
+        doc.next_component = doc
+            .components
+            .iter()
+            .map(|c| c.id.0)
+            .chain(
+                doc.imports
+                    .iter()
+                    .flat_map(|i| i.components.iter().map(|n| n.id.0)),
+            )
+            .max()
+            .unwrap_or(0)
+            + 1;
         Ok(doc)
     }
 
@@ -996,6 +1017,7 @@ impl Document {
             name: name.to_owned(),
             params: Vec::new(),
             root,
+            from: None,
         });
         Ok(id)
     }
@@ -1141,6 +1163,11 @@ impl Document {
             return Err(Error::NotAllowed("another component has that name"));
         }
         let component = self.component_mut(id).ok_or(Error::NoSuchNode)?;
+        if component.from.is_some() {
+            return Err(Error::NotAllowed(
+                "the component comes from another file: rename it there",
+            ));
+        }
         name.clone_into(&mut component.name);
         Ok(())
     }
@@ -1163,6 +1190,11 @@ impl Document {
             .iter()
             .position(|c| c.id == id)
             .ok_or(Error::NoSuchNode)?;
+        if self.components[index].from.is_some() {
+            return Err(Error::NotAllowed(
+                "the component comes from another file: remove the import instead",
+            ));
+        }
         if !self.uses_of(id).is_empty() {
             return Err(Error::NotAllowed("the component is still used"));
         }
@@ -1189,6 +1221,11 @@ impl Document {
     /// used twice.
     pub fn set_params(&mut self, id: ComponentId, params: Vec<Param>) -> Result<(), Error> {
         check_params(&params).map_err(Error::Invalid)?;
+        if self.component(id).is_some_and(|c| c.from.is_some()) {
+            return Err(Error::NotAllowed(
+                "the component comes from another file: change it there",
+            ));
+        }
         self.component_mut(id)
             .ok_or(Error::NoSuchNode)?
             .params
@@ -1366,7 +1403,10 @@ impl Document {
                 return;
             };
             let Some(c) = self.component(*component) else {
-                problem = Some(format!("\"{}\" uses a component that is not there", n.name));
+                // One from an import that has not been read (yet) is drawn as a note.
+                if !self.names_import(*component) {
+                    problem = Some(format!("\"{}\" uses a component that is not there", n.name));
+                }
                 return;
             };
             for a in args {

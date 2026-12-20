@@ -52,9 +52,12 @@ impl std::error::Error for Error {}
 pub fn generate(design: impl AsRef<Path>, output: impl AsRef<Path>) -> Result<(), Error> {
     let (design, output) = (design.as_ref(), output.as_ref());
     println!("cargo:rerun-if-changed={}", design.display());
-    let text = std::fs::read_to_string(design)
-        .map_err(|e| Error(format!("could not read {}: {e}", design.display())))?;
-    let doc = Document::from_ron(&text).map_err(|e| Error(format!("{}: {e}", design.display())))?;
+    let doc = Document::load_file_strict(design).map_err(Error)?;
+    // The files it imports are part of the design too.
+    for import in doc.imports() {
+        let file = design.parent().unwrap_or(Path::new("")).join(&import.path);
+        println!("cargo:rerun-if-changed={}", file.display());
+    }
     let generated = angland_codegen::generate(&doc, angland_model::bundled_font_files());
     for w in &generated.warnings {
         println!("cargo:warning={}: {w}", design.display());
@@ -78,10 +81,7 @@ pub fn generate_with_test(
     tests: impl AsRef<Path>,
 ) -> Result<(), Error> {
     generate(&design, &output)?;
-    let text = std::fs::read_to_string(design.as_ref())
-        .map_err(|e| Error(format!("could not read {}: {e}", design.as_ref().display())))?;
-    let doc = Document::from_ron(&text)
-        .map_err(|e| Error(format!("{}: {e}", design.as_ref().display())))?;
+    let doc = Document::load_file_strict(design.as_ref()).map_err(Error)?;
     let stem = output.as_ref().file_stem().and_then(|s| s.to_str());
     let test = angland_codegen::generate_test(&doc, stem.unwrap_or("ui"));
     if angland_codegen::files::stale_text(tests.as_ref(), &test).is_empty() {

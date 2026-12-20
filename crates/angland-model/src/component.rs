@@ -69,6 +69,11 @@ pub struct Component {
     pub params: Vec<Param>,
     /// What it is made of; always a layout.
     pub root: Node,
+    /// The file it was brought in from (as the design's imports name it), for a component that is
+    /// not made in this design. Such a component is read-only here and is not saved with the
+    /// design: only the import is, and it is read again when the design is opened.
+    #[serde(skip)]
+    pub from: Option<String>,
 }
 
 /// Whether `name` can be an input's name: one Rust name, with no dots.

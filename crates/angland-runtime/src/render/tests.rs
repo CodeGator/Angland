@@ -1336,3 +1336,64 @@ fn a_rich_label_is_wider_with_more_text_and_taller_with_a_bigger_run() {
     }]);
     assert!(big.y > short.y + 10.0, "{short:?} {big:?}");
 }
+
+#[test]
+fn the_first_row_of_a_table_with_a_header_is_in_the_strong_colour() {
+    use angland_model::Widget;
+    let mut doc = Document::new();
+    let root = doc.root.id;
+    let mut grid = doc.create(Kind::Grid);
+    let grid_id = grid.id;
+    grid.widget = Widget::Grid {
+        columns: 2,
+        striped: true,
+        header: true,
+        spacing: None,
+    };
+    doc.insert(root, 0, grid).unwrap();
+    for (i, text) in ["Head one", "Head two", "Cell one", "Cell two"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut label = doc.create(Kind::Label);
+        if let Widget::Label { text: t, .. } = &mut label.widget {
+            *t = text.into();
+        }
+        doc.insert(grid_id, i, label).unwrap();
+    }
+    let ctx = egui::Context::default();
+    let mut state = State::default();
+    let mut coloured = Vec::new();
+    for _ in 0..3 {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 400.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show(ui, &doc, &mut state, Options::default());
+        });
+        output.textures_delta.clear();
+        coloured.clear();
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                coloured.push((
+                    t.galley.job.text.clone(),
+                    t.galley.job.sections.first().map(|s| s.format.color),
+                    t.override_text_color,
+                ));
+            }
+        }
+    }
+    let colour_of = |text: &str| {
+        let (_, section, over) = coloured
+            .iter()
+            .find(|(t, _, _)| t == text)
+            .unwrap_or_else(|| panic!("{text} was not drawn: {coloured:?}"));
+        over.or(*section)
+    };
+    let strong = ctx.global_style().visuals.strong_text_color();
+    assert_eq!(colour_of("Head one"), Some(strong), "{coloured:?}");
+    assert_eq!(colour_of("Head two"), Some(strong), "{coloured:?}");
+    assert_ne!(colour_of("Cell one"), Some(strong), "{coloured:?}");
+    assert_ne!(colour_of("Cell two"), Some(strong), "{coloured:?}");
+}

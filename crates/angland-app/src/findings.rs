@@ -17,11 +17,19 @@ pub(crate) struct Findings {
     key: Option<(Document, Option<ComponentId>)>,
     /// What is said about each widget. Something about a widget inside a use is said about the use.
     pub(crate) by_node: HashMap<NodeId, Vec<String>>,
+    /// For each text in `by_node`, the inspector's label of the property it is about, if it is
+    /// about one.
+    pub(crate) props: HashMap<NodeId, Vec<Option<&'static str>>>,
     /// What is said about the design as a whole.
     pub(crate) general: Vec<String>,
 }
 
 impl Findings {
+    /// The labels of the properties of `id` that something is said about.
+    pub(crate) fn properties_of(&self, id: NodeId) -> impl Iterator<Item = &'static str> + '_ {
+        self.props.get(&id).into_iter().flatten().flatten().copied()
+    }
+
     /// How many things there are to say.
     pub(crate) fn count(&self) -> usize {
         self.general.len() + self.by_node.values().map(Vec::len).sum::<usize>()
@@ -56,16 +64,21 @@ impl App {
         };
         let owners = view.use_owners();
         let mut by_node: HashMap<NodeId, Vec<String>> = HashMap::new();
+        let mut props: HashMap<NodeId, Vec<Option<&'static str>>> = HashMap::new();
         let mut general = Vec::new();
         for w in &generated.warnings {
             match w.node {
                 Some(id) => match owners.get(&id) {
-                    Some(owner) => by_node
-                        .entry(*owner)
-                        .or_default()
-                        .push(format!("In this component: {}", w.text)),
+                    Some(owner) => {
+                        by_node
+                            .entry(*owner)
+                            .or_default()
+                            .push(format!("In this component: {}", w.text));
+                        props.entry(*owner).or_default().push(None);
+                    }
                     None if !id.is_inside_use() => {
                         by_node.entry(id).or_default().push(w.text.clone());
+                        props.entry(id).or_default().push(w.property);
                     }
                     None => general.push(w.text.clone()),
                 },
@@ -75,6 +88,7 @@ impl App {
         self.findings = Findings {
             key: Some(((*self.doc).clone(), self.editing)),
             by_node,
+            props,
             general,
         };
     }
@@ -155,6 +169,11 @@ mod tests {
         let said = app.finding_text(id).expect("flagged");
         assert!(said.contains("Hyper+Q"), "{said}");
         assert_eq!(app.findings.count(), 1);
+        assert_eq!(
+            app.findings.properties_of(id).collect::<Vec<_>>(),
+            ["Shortcut"],
+            "the check names the property it is about"
+        );
 
         if let Some(Widget::Button { shortcut, .. }) = app.doc.get_mut(id).map(|n| &mut n.widget) {
             shortcut.clear();

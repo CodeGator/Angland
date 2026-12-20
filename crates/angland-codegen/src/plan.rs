@@ -298,7 +298,7 @@ impl Plan {
             let base = snake(binding, "value");
             // The same name for two kinds of value can't share a field.
             let wanted = if by_binding.keys().any(|(b, t)| b == binding && *t != ty) {
-                plan.warn(Some(n.id), format!(
+                plan.warn_on(n.id, "Binding", format!(
                     "The binding \"{binding}\" is used for different kinds of value; this one is `{base}_{}`.",
                     ty.suffix()
                 ));
@@ -347,12 +347,12 @@ impl Plan {
             };
             let list = list.trim();
             if self.root.is_none() {
-                self.warn(Some(n.id), format!(
+                self.warn_on(n.id, "List", format!(
                     "The repeated rows \"{}\" need a root type (the list is a field of it), so they are left out.",
                     n.name
                 ));
             } else if !is_binding_path(list) {
-                self.warn(Some(n.id), format!(
+                self.warn_on(n.id, "List", format!(
                     "The list \"{list}\" of the repeated rows \"{}\" is not a path of fields (such as todos), so they are left out.",
                     n.name
                 ));
@@ -409,8 +409,9 @@ impl Plan {
                     .map(|bad| format!("\"{bad}\" is not the name of a variant"))
             };
             match problem {
-                Some(problem) => self.warn(
-                    Some(n.id),
+                Some(problem) => self.warn_on(
+                    n.id,
+                    "Enum",
                     format!(
                         "The choice \"{}\" keeps the number of the item, not an enum: {problem}.",
                         n.name
@@ -431,7 +432,20 @@ impl Plan {
 
     /// Notes something about the design, with the widget it is about, if there is one.
     pub(crate) fn warn(&mut self, node: Option<NodeId>, text: String) {
-        self.warnings.push(Warning { node, text });
+        self.warnings.push(Warning {
+            node,
+            property: None,
+            text,
+        });
+    }
+
+    /// A warning about one property of a widget, which the designer can point at.
+    pub(crate) fn warn_on(&mut self, node: NodeId, property: &'static str, text: String) {
+        self.warnings.push(Warning {
+            node: Some(node),
+            property: Some(property),
+            text,
+        });
     }
 
     /// The names of the actions and of the functions that draw each node.
@@ -443,15 +457,16 @@ impl Plan {
             };
             let function = function.trim();
             if function.is_empty() {
-                self.warn(
-                    Some(n.id),
+                self.warn_on(
+                    n.id,
+                    "Function",
                     format!(
                         "The custom widget \"{}\" has no function, so it draws a note instead.",
                         n.name
                     ),
                 );
             } else if !is_function_path(function) {
-                self.warn(Some(n.id), format!(
+                self.warn_on(n.id, "Function", format!(
                     "The function \"{function}\" of the custom widget \"{}\" is not a path (such as crate::widgets::chart), so it draws a note instead.",
                     n.name
                 ));
@@ -477,7 +492,7 @@ impl Plan {
             match camel(action) {
                 Some(variant) => {
                     if self.row_actions.contains(&variant) && !self.rows.contains_key(&n.id) {
-                        self.warn(Some(n.id), format!(
+                        self.warn_on(n.id, "Action", format!(
                             "The action \"{action}\" is raised inside repeated rows, where it says which row; the button \"{}\" outside them raises nothing.",
                             n.name
                         ));
@@ -488,7 +503,7 @@ impl Plan {
                     }
                     self.node_action.insert(n.id, variant);
                 }
-                None => self.warn(Some(n.id), format!(
+                None => self.warn_on(n.id, "Action", format!(
                     "The action \"{action}\" has no letters or digits, so the button \"{}\" raises nothing.",
                     n.name
                 )),
@@ -511,7 +526,7 @@ impl Plan {
                 match angland_model::parse_shortcut(shortcut) {
                     Ok(s) => s,
                     Err(why) => {
-                        self.warn(Some(n.id), format!(
+                        self.warn_on(n.id, "Shortcut", format!(
                         "The shortcut \"{shortcut}\" of the button \"{}\" is ignored: {why}.",
                         n.name
                     ));
@@ -519,7 +534,7 @@ impl Plan {
                     }
                 };
             if !self.node_action.contains_key(&n.id) {
-                self.warn(Some(n.id), format!(
+                self.warn_on(n.id, "Shortcut", format!(
                     "The button \"{}\" has the shortcut {} but raises no action ({}), so the shortcut does nothing.",
                     n.name,
                     shortcut.label(),
@@ -528,7 +543,7 @@ impl Plan {
                 continue;
             }
             if let Some(first) = taken.get(&shortcut.label()) {
-                self.warn(Some(n.id), format!(
+                self.warn_on(n.id, "Shortcut", format!(
                     "The shortcut {} is also the shortcut of \"{first}\"; only the one drawn first answers to it.",
                     shortcut.label()
                 ));
@@ -588,7 +603,7 @@ impl Plan {
                     None => (binding.to_owned(), format!("state.{binding}")),
                 };
                 match types.get(&key) {
-                    Some((other, first)) if *other != ty.rust() => self.warn(Some(n.id), format!(
+                    Some((other, first)) if *other != ty.rust() => self.warn_on(n.id, "Binding", format!(
                         "The binding \"{binding}\" is a {other} for \"{first}\" and a {} for \"{}\"; one of them will not compile.",
                         ty.rust(),
                         n.name
@@ -601,7 +616,7 @@ impl Plan {
                 self.place.insert(n.id, place);
                 continue;
             }
-            self.warn(Some(n.id), if binding.is_empty() {
+            self.warn_on(n.id, "Binding", if binding.is_empty() {
                 format!(
                     "The {} \"{}\" has no binding, so what is typed or chosen in it is not kept.",
                     n.widget.kind().name().to_lowercase(),
@@ -672,8 +687,9 @@ impl Plan {
                     Ok(code) => {
                         self.gates.insert((n.id, visible), code);
                     }
-                    Err(why) => self.warn(
-                        Some(n.id),
+                    Err(why) => self.warn_on(
+                        n.id,
+                        if visible { "Shown" } else { "Enabled" },
                         format!("The {what} condition of \"{}\" is ignored: {why}.", n.name),
                     ),
                 }

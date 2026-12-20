@@ -146,8 +146,17 @@ fn children(out: &mut Out, plan: &Plan, n: &Node) {
         Widget::Grid { columns, .. } => Some(columns.max(1)),
         _ => None,
     };
+    let header = matches!(n.widget, Widget::Grid { header: true, .. });
     for (i, child) in n.drawn_in_order().enumerate() {
-        out.line(&format!("{};", plan.call(child.id)));
+        match columns {
+            Some(columns) if header && i < columns => {
+                out.open("ui.scope(|ui| {");
+                out.line("ui.visuals_mut().override_text_color = Some(ui.visuals().strong_text_color());");
+                out.line(&format!("{};", plan.call(child.id)));
+                out.close("});");
+            }
+            _ => out.line(&format!("{};", plan.call(child.id))),
+        }
         if let Some(columns) = columns
             && (i + 1) % columns == 0
         {
@@ -250,7 +259,9 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             out.line(".response");
             out.line(".rect");
         }
-        Widget::Grid { spacing, .. } => {
+        Widget::Grid {
+            spacing, striped, ..
+        } => {
             out.open("ui.scope(|ui| {");
             fit(out, width, height);
             match spacing {
@@ -258,7 +269,7 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
                 None => out.line("let gap = ui.spacing().item_spacing.x;"),
             }
             out.open(&format!(
-                "egui::Grid::new({}).spacing([gap, gap]).show(ui, |ui| {{",
+                "egui::Grid::new({}).spacing([gap, gap]).striped({striped}).show(ui, |ui| {{",
                 n.id.0
             ));
             children(out, plan, n);
@@ -478,10 +489,18 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
                 if let Some(size) = run.size {
                     marks.push_str(&format!(".size({})", fl(size)));
                 }
-                out.line(&format!(
-                    "ui.label(egui::RichText::new({}){marks});",
-                    plan.text(&run.text)
-                ));
+                if run.link.starts_with("https://") || run.link.starts_with("http://") {
+                    out.line(&format!(
+                        "ui.hyperlink_to(egui::RichText::new({}){marks}, {});",
+                        plan.text(&run.text),
+                        lit(&run.link)
+                    ));
+                } else {
+                    out.line(&format!(
+                        "ui.label(egui::RichText::new({}){marks});",
+                        plan.text(&run.text)
+                    ));
+                }
             }
             out.close("})");
             out.line(".response");

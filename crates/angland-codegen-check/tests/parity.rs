@@ -23,8 +23,8 @@ fn document(name: &str) -> Document {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
     for candidate in [name, file.as_str()] {
         let path = dir.join(format!("{candidate}.frx"));
-        if let Ok(text) = std::fs::read_to_string(path) {
-            return Document::from_ron(&text).expect("a sample");
+        if path.exists() {
+            return Document::load_file_strict(&path).expect("a sample");
         }
     }
     unreachable!("{name} is not a sample")

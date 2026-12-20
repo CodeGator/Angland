@@ -61,6 +61,12 @@ pub fn everything() -> angland_model::Document {
                 *binding = "show window".into();
             }
             Widget::Modal { open, .. } => *open = true,
+            Widget::Grid {
+                striped, header, ..
+            } => {
+                *striped = true;
+                *header = true;
+            }
             _ => {}
         }
         if layout == Kind::ScrollArea {

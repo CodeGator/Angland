@@ -26,7 +26,7 @@ Generates Rust (for egui) from an Angland design.
 
 Usage:
   angland-cli generate <design.frx> -o <output.rs> [--tests <tests.rs>] [--check]
-  angland-cli texts <design.frx> [-o <texts.json>] [--force]
+  angland-cli texts <design.frx> [-o <texts.json>] [--pot] [--force]
   angland-cli --help | --version
 
 generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts folder beside
@@ -37,7 +37,8 @@ generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts
 texts      Lists the texts the generated code passes to the translate function, once each, as a
            JSON object that maps each text to itself, for a translator to fill in. It goes to the
            standard output, or to <texts.json>, which is never replaced unless --force is given
-           (it may hold translations).
+           (it may hold translations). With --pot it is a gettext template instead, one entry to
+           each text with an empty translation, for Poedit and other tools.
 --check    Writes nothing. Says what is missing or out of date, and exits with 1 if anything is.
            Line endings are not compared.
 
@@ -55,6 +56,7 @@ enum Command {
         input: String,
         output: Option<String>,
         force: bool,
+        pot: bool,
     },
     Generate {
         input: String,
@@ -97,10 +99,11 @@ fn parse(args: &[String]) -> Result<Command, String> {
 }
 
 fn parse_texts<'a>(mut it: impl Iterator<Item = &'a String>) -> Result<Command, String> {
-    let (mut input, mut output, mut force) = (None, None, false);
+    let (mut input, mut output, mut force, mut pot) = (None, None, false, false);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--force" => force = true,
+            "--pot" => pot = true,
             "-o" | "--output" => {
                 output = Some(it.next().ok_or("-o needs a file name")?.clone());
             }
@@ -113,6 +116,7 @@ fn parse_texts<'a>(mut it: impl Iterator<Item = &'a String>) -> Result<Command, 
         input: input.ok_or("which design? give the .frx file")?,
         output,
         force,
+        pot,
     })
 }
 
@@ -140,7 +144,8 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             input,
             output,
             force,
-        } => texts(&input, output.as_deref(), force, out, err),
+            pot,
+        } => texts(&input, output.as_deref(), force, pot, out, err),
         Command::Generate {
             input,
             output,
@@ -154,20 +159,22 @@ fn texts(
     input: &str,
     output: Option<&str>,
     force: bool,
+    pot: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let doc = match std::fs::read_to_string(input)
-        .map_err(|e| format!("could not read {input}: {e}"))
-        .and_then(|t| Document::from_ron(&t).map_err(|e| format!("{input}: {e}")))
-    {
+    let doc = match Document::load_file_strict(Path::new(input)) {
         Ok(d) => d,
         Err(message) => {
             let _ = writeln!(err, "error: {message}");
             return FAILED;
         }
     };
-    let json = angland_codegen::texts_json(&doc);
+    let json = if pot {
+        angland_codegen::texts_pot(&doc)
+    } else {
+        angland_codegen::texts_json(&doc)
+    };
     let Some(output) = output else {
         let _ = write!(out, "{json}");
         return OK;
@@ -199,17 +206,10 @@ fn generate(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let text = match std::fs::read_to_string(input) {
-        Ok(t) => t,
-        Err(e) => {
-            let _ = writeln!(err, "error: could not read {input}: {e}");
-            return FAILED;
-        }
-    };
-    let doc = match Document::from_ron(&text) {
+    let doc = match Document::load_file_strict(Path::new(input)) {
         Ok(d) => d,
         Err(e) => {
-            let _ = writeln!(err, "error: {input}: {e}");
+            let _ = writeln!(err, "error: {e}");
             return FAILED;
         }
     };
@@ -334,6 +334,38 @@ mod tests {
         assert_eq!(run_with(&forced).0, OK);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), out);
         assert_eq!(run_with(&["texts"]).0, FAILED);
+        let (code, pot, _) = run_with(&["texts", &sample("translated.frx"), "--pot"]);
+        assert!(
+            code == OK
+                && pot.starts_with(
+                    "msgid \"\"
+msgstr \"\""
+                )
+                && pot.contains(
+                    "
+msgid \""
+                ),
+            "{pot}"
+        );
+    }
+
+    #[test]
+    fn a_design_that_imports_components_is_generated_with_them_and_refused_without() {
+        let dir = temp("imports");
+        let out = dir.join("ui.rs").to_string_lossy().into_owned();
+        let (code, _, err) = run_with(&["generate", &sample("imports.frx"), "-o", &out]);
+        assert_eq!(code, OK, "{err}");
+        assert!(std::fs::read_to_string(&out).unwrap().contains("Name"));
+        // Beside nothing it imports from, it can't be made into code that is not what was designed.
+        let alone = dir.join("imports.frx");
+        std::fs::copy(sample("imports.frx"), &alone).unwrap();
+        let (code, _, err) = run_with(&[
+            "generate",
+            &alone.to_string_lossy(),
+            "-o",
+            &dir.join("again.rs").to_string_lossy(),
+        ]);
+        assert!(code == FAILED && err.contains("components.frx"), "{err}");
     }
 
     #[test]

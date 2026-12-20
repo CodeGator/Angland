@@ -23,6 +23,7 @@ pub(super) fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Option
         Widget::Grid { columns, .. } => Some(columns.max(1)),
         _ => None,
     };
+    let header = matches!(n.widget, Widget::Grid { header: true, .. });
     let cross = match flow {
         Flow::Row => row_cross(n),
         Flow::Column => n.layout.content.across,
@@ -42,7 +43,18 @@ pub(super) fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Option
         n.drawn_in_order().collect()
     };
     for (i, child) in order.into_iter().enumerate() {
-        used = used.union(node(ui, child, state, options, around));
+        let rect = match columns {
+            // The first row of a table: its texts in the strong colour.
+            Some(columns) if header && i < columns => {
+                ui.scope(|ui| {
+                    ui.visuals_mut().override_text_color = Some(ui.visuals().strong_text_color());
+                    node(ui, child, state, options, around)
+                })
+                .inner
+            }
+            _ => node(ui, child, state, options, around),
+        };
+        used = used.union(rect);
         if let Some(columns) = columns
             && (i + 1) % columns == 0
         {
@@ -313,12 +325,15 @@ pub(super) fn lay_out(
             .response
             .rect
         }
-        Widget::Grid { spacing, .. } => {
+        Widget::Grid {
+            spacing, striped, ..
+        } => {
             ui.scope(|ui| {
                 fit_inside(ui, fit);
                 let gap = spacing.unwrap_or(ui.spacing().item_spacing.x);
                 egui::Grid::new(n.id.0)
                     .spacing([gap, gap])
+                    .striped(*striped)
                     .show(ui, |ui| children(ui, n, state, options));
             })
             .response

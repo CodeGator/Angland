@@ -73,6 +73,33 @@ impl App {
         self.files.download(ctx, "texts.json", json.into_bytes());
     }
 
+    /// Offers the texts of the design, as a gettext template, to save.
+    pub(crate) fn export_texts_pot(&mut self, ctx: &egui::Context) {
+        if angland_codegen::texts(&self.doc).is_empty() {
+            self.status = "Nothing in this design is translated: no widget has a text.".into();
+            return;
+        }
+        let pot = angland_codegen::texts_pot(&self.doc);
+        self.files.download(ctx, "texts.pot", pot.into_bytes());
+    }
+
+    /// Reads a `.po` file, so that Preview shows the design in that language.
+    pub(crate) fn load_translations(&mut self, file_name: &str, text: &str) {
+        match angland_codegen::parse_po(text) {
+            Ok(map) if map.is_empty() => {
+                self.problem(format!("{file_name} has no translations in it."));
+            }
+            Ok(map) => {
+                self.status = format!(
+                    "Preview shows {} translated text(s) from {file_name}.",
+                    map.len()
+                );
+                self.translations = Some((file_name.to_owned(), map));
+            }
+            Err(why) => self.problem(format!("Could not read {file_name}: {why}.")),
+        }
+    }
+
     /// The Code view: what the design comes to as Rust, to read before it is exported.
     pub(crate) fn code_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();

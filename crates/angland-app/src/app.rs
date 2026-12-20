@@ -106,6 +106,8 @@ pub struct App {
     pub(crate) draft: Option<crate::components_ui::ComponentDraft>,
     /// The name being asked for a component about to be made.
     pub(crate) naming: Option<String>,
+    /// Whether the window of imported files is open.
+    pub(crate) show_imports: bool,
     /// What the checks say about the design.
     pub(crate) findings: crate::findings::Findings,
     /// The errors that were reported, newest first.
@@ -135,6 +137,10 @@ pub struct App {
     pub(crate) preview: State,
     /// How the Preview tab draws: dark or light, and how big.
     pub(crate) preview_settings: crate::preview::Settings,
+    /// The translations Preview shows the design in, and the name of the file they came from.
+    /// The property the inspector should scroll to and mark, once, after a check was opened.
+    pub(crate) focus_property: Option<&'static str>,
+    pub(crate) translations: Option<(String, std::collections::HashMap<String, String>)>,
     pub(crate) files: Files,
     /// The Rust made from the document, and the document it was made from.
     pub(crate) code: Option<(Document, std::sync::Arc<angland_codegen::Generated>)>,
@@ -208,6 +214,7 @@ impl App {
             editing: None,
             draft: None,
             naming: None,
+            show_imports: false,
             findings: crate::findings::Findings::default(),
             log: Vec::new(),
             problems_tab: crate::problems_ui::ProblemsTab::default(),
@@ -224,6 +231,8 @@ impl App {
             design: State::default(),
             preview: State::default(),
             preview_settings: crate::preview::Settings::default(),
+            translations: None,
+            focus_property: None,
             files: Files::new(),
             code: None,
             code_revision: 0,
@@ -403,7 +412,8 @@ impl App {
         for event in self.files.poll() {
             match event {
                 Event::Opened { name, path, text } => match Document::from_ron(&text) {
-                    Ok(doc) => {
+                    Ok(mut doc) => {
+                        self.read_imports(&mut doc, path.as_deref());
                         self.load(doc);
                         self.status = format!("Opened {name}.");
                         self.source.name = Some(name);
@@ -443,6 +453,14 @@ impl App {
                     }
                 }
                 Event::FontOpened { file_name, bytes } => self.add_font(&file_name, bytes),
+                Event::ImportOpened {
+                    file_name,
+                    path,
+                    text,
+                } => self.import_file(&file_name, path.as_deref(), &text),
+                Event::TranslationsOpened { file_name, text } => {
+                    self.load_translations(&file_name, &text);
+                }
                 Event::ImageOpened { file_name, bytes } => self.add_image(&file_name, bytes),
                 Event::Exported { folder, files } => {
                     self.status = format!("Exported {files} file(s) to {folder}.");
@@ -625,7 +643,7 @@ impl App {
                 };
                 self.select_all_of(&ids);
             }
-            Err(e) => self.problem(format!("Could not paste: {e}")),
+            Err(e) => self.problem_with(format!("Could not paste: {e}"), parent),
         }
     }
 
@@ -936,6 +954,14 @@ impl App {
                     self.export_texts(&ctx);
                     ui.close();
                 }
+                if ui
+                    .button("Export texts for gettext…")
+                    .on_hover_text("The same texts as a .pot template, for Poedit and other tools")
+                    .clicked()
+                {
+                    self.export_texts_pot(&ctx);
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("Preferences…").clicked() {
                     self.show_preferences = true;
@@ -1005,6 +1031,14 @@ impl App {
                     .clicked()
                 {
                     self.start_make_component();
+                    ui.close();
+                }
+                if ui
+                    .button("Imported files…")
+                    .on_hover_text("Use components made in other design files")
+                    .clicked()
+                {
+                    self.show_imports = true;
                     ui.close();
                 }
                 if ui
@@ -1122,6 +1156,7 @@ impl App {
         }
         self.leave_prompt(&ctx);
         self.make_component_window(&ctx);
+        self.imports_window(&ctx);
         self.about_window(&ctx);
         self.guide.show(&ctx);
         #[cfg(not(target_arch = "wasm32"))]

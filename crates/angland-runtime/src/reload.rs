@@ -126,11 +126,10 @@ impl Reloader {
 }
 
 fn read(path: &Path) -> Result<(Document, (SystemTime, u64)), String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    // Imported files are read with it, but only a change to the design's own file is noticed.
+    let document = Document::load_file_strict(path)?;
     // Taken after the read, so a save in between is noticed next time.
     let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let document = Document::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((
         document,
         (

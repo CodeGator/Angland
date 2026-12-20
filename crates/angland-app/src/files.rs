@@ -23,6 +23,14 @@ pub(crate) enum Event {
     },
     /// A font file was picked and read.
     FontOpened { file_name: String, bytes: Vec<u8> },
+    /// A design file was picked to import components from.
+    ImportOpened {
+        file_name: String,
+        path: Option<std::path::PathBuf>,
+        text: String,
+    },
+    /// A `.po` file of translations was picked and read, to show in Preview.
+    TranslationsOpened { file_name: String, text: String },
     /// A picture was chosen to keep in the document.
     ImageOpened { file_name: String, bytes: Vec<u8> },
     /// The Rust code and its fonts were written to a folder.
@@ -120,6 +128,55 @@ impl Files {
                 file_name: file.file_name(),
                 bytes,
             });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks the user for a design file to import the components of.
+    pub(crate) fn open_import(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Angland UI (*.frx)", &["frx"])
+                .pick_file()
+                .await
+            else {
+                return;
+            };
+            let bytes = file.read().await;
+            let event = match String::from_utf8(bytes) {
+                Ok(text) => Event::ImportOpened {
+                    file_name: file.file_name(),
+                    path: path_of(&file),
+                    text,
+                },
+                Err(_) => Event::Failed(format!("{} is not a text file", file.file_name())),
+            };
+            let _ = tx.send(event);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks the user for a `.po` file of translations, to show the design in that language.
+    pub(crate) fn open_translations(&self, ctx: &egui::Context) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("Translations (*.po)", &["po"])
+                .pick_file()
+                .await
+            else {
+                return;
+            };
+            let bytes = file.read().await;
+            let event = match String::from_utf8(bytes) {
+                Ok(text) => Event::TranslationsOpened {
+                    file_name: file.file_name(),
+                    text,
+                },
+                Err(_) => Event::Failed(format!("{} is not a text file", file.file_name())),
+            };
+            let _ = tx.send(event);
             ctx.request_repaint();
         });
     }

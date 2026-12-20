@@ -119,16 +119,22 @@ impl App {
             .preview_settings
             .size
             .dimensions(self.preview_settings.custom);
+        // Copied only while a language is chosen, and only for as long as Preview is open.
+        let shown = self
+            .translations
+            .as_ref()
+            .map(|(_, map)| angland_codegen::translated(&self.doc, map));
+        let doc = shown.as_ref().unwrap_or(&self.doc);
         egui::ScrollArea::both()
             .auto_shrink(false)
             .show(ui, |ui| match size {
-                None => angland_runtime::show(ui, &self.doc, &mut self.preview, options),
+                None => angland_runtime::show(ui, doc, &mut self.preview, options),
                 Some(size) => {
                     // A window of that size, with what doesn't fit cut off as it would be.
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                     let mut window = ui.new_child(UiBuilder::new().max_rect(rect));
                     window.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    angland_runtime::show(&mut window, &self.doc, &mut self.preview, options);
+                    angland_runtime::show(&mut window, doc, &mut self.preview, options);
                     ui.painter().rect_stroke(
                         rect,
                         0.0,
@@ -145,6 +151,8 @@ impl App {
 
     fn preview_bar(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.preview_settings;
+        let ctx = ui.ctx().clone();
+        let (files, translations) = (&self.files, &mut self.translations);
         ui.horizontal_wrapped(|ui| {
             ui.label("Look");
             for look in Look::ALL {
@@ -177,6 +185,22 @@ impl App {
                         .range(100.0..=4000.0)
                         .suffix(" high"),
                 );
+            }
+            ui.separator();
+            ui.label("Language");
+            let name = translations
+                .as_ref()
+                .map_or("As written", |(name, _)| name.as_str());
+            ui.label(name);
+            if ui
+                .button("Load .po…")
+                .on_hover_text("Shows the design in the language of a .po file")
+                .clicked()
+            {
+                files.open_translations(&ctx);
+            }
+            if translations.is_some() && ui.button("As written").clicked() {
+                *translations = None;
             }
         });
     }
@@ -249,6 +273,42 @@ mod tests {
         // Fit takes what the tab has, which is more than a phone.
         let (fit, _) = drawn(Settings::default());
         assert!(fit.preview.rect_of(fit.doc.root.id).unwrap().width() > 1000.0);
+    }
+
+    #[test]
+    fn preview_shows_a_loaded_language_and_leaves_the_document_as_written() {
+        let mut app = App::blank();
+        let button = app.doc.create(Kind::Button);
+        let root = app.doc.root.id;
+        app.doc.insert(root, 0, button).unwrap();
+        let before = (*app.doc).clone();
+        app.load_translations("fr.po", "msgid \"Button\"\nmsgstr \"Bouton\"\n");
+        assert!(app.translations.is_some());
+        let ctx = egui::Context::default();
+        let mut shown = String::new();
+        let mut output = None;
+        for _ in 0..2 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| app.preview_ui(ui));
+            out.textures_delta.clear();
+            output = Some(out);
+        }
+        let output = output.unwrap();
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                shown.push_str(&t.galley.job.text);
+            }
+        }
+        assert!(shown.contains("Bouton"), "{shown:?}");
+        assert!(*app.doc == before, "the document was changed");
+        app.load_translations("bad.po", "this is nothing");
+        assert!(
+            app.translations.is_some(),
+            "a bad file keeps the old language"
+        );
     }
 
     #[test]

@@ -21,7 +21,7 @@ use angland_model::{Align, Document, Flow, Layout, Node, Sides, Size};
 
 use crate::plan::Plan;
 pub use crate::screen_test::{generate_test, module_name};
-pub use crate::texts::{texts, texts_json};
+pub use crate::texts::{parse_po, texts, texts_json, texts_pot, translated};
 
 /// The first line of every generated file. A folder export refuses to overwrite a file that has
 /// a `ui.rs` name but not this line, in case it is someone's own.
@@ -59,6 +59,9 @@ pub struct Warning {
     /// The widget it is about, when there is one (in the document as it is generated from: a
     /// widget inside a component's use has the id it has in that expansion).
     pub node: Option<angland_model::NodeId>,
+    /// The inspector's label of the property it is about ("Binding", "Action", "Shortcut",
+    /// "Function", "List", "Enum", "Shown" or "Enabled"), when it is about one.
+    pub property: Option<&'static str>,
     /// What it says.
     pub text: String,
 }
@@ -67,7 +70,11 @@ impl Warning {
     /// A warning about the design as a whole.
     #[must_use]
     pub fn general(text: String) -> Self {
-        Self { node: None, text }
+        Self {
+            node: None,
+            property: None,
+            text,
+        }
     }
 }
 
@@ -486,6 +493,59 @@ mod tests {
     use angland_model::{Kind, Prop, Widget};
 
     use super::*;
+
+    #[test]
+    fn a_table_is_generated_striped_with_a_strong_first_row() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut grid = doc.create(Kind::Grid);
+        let grid_id = grid.id;
+        grid.widget = Widget::Grid {
+            columns: 2,
+            striped: true,
+            header: true,
+            spacing: None,
+        };
+        doc.insert(root, 0, grid).unwrap();
+        for i in 0..4 {
+            let label = doc.create(Kind::Label);
+            doc.insert(grid_id, i, label).unwrap();
+        }
+        let code = generate(&doc, &[]).code;
+        assert!(code.contains(".striped(true)"), "{code}");
+        assert_eq!(code.matches("strong_text_color()").count(), 2, "{code}");
+        let plain = generate(&Document::new(), &[]).code;
+        assert!(!plain.contains("strong_text_color"));
+    }
+
+    #[test]
+    fn a_run_with_a_web_address_is_a_hyperlink_and_any_other_is_text() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let mut node = doc.create(Kind::RichLabel);
+        node.widget = Widget::RichLabel {
+            runs: vec![
+                angland_model::Run {
+                    link: "https://example.com".into(),
+                    ..angland_model::Run::plain("site")
+                },
+                angland_model::Run {
+                    link: "file:///etc/passwd".into(),
+                    ..angland_model::Run::plain("not")
+                },
+            ],
+        };
+        doc.insert(root, 0, node).unwrap();
+        let code = generate(&doc, &[]).code;
+        assert!(
+            code.contains(
+                "ui.hyperlink_to(egui::RichText::new(\"site\"), \"https://example.com\")"
+            ),
+            "{code}"
+        );
+        assert_eq!(code.matches("hyperlink_to").count(), 1, "{code}");
+        assert!(!code.contains("passwd"), "{code}");
+    }
 
     #[test]
     fn the_deepest_nesting_the_designer_allows_is_generated_on_a_small_stack() {

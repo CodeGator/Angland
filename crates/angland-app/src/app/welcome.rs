@@ -74,6 +74,8 @@ pub(super) fn example_document() -> Document {
         "Details",
         Some(Widget::Grid {
             columns: 2,
+            striped: false,
+            header: false,
             spacing: None,
         }),
     );

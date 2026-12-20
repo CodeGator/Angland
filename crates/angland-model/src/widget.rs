@@ -356,6 +356,10 @@ pub struct Run {
     /// Its size in points. `None`: the size it would have anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
+    /// A web address the run opens when clicked. Empty: not a link. Only `http://` and `https://`
+    /// addresses are opened, as for a hyperlink.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub link: String,
 }
 
 impl Run {
@@ -643,10 +647,16 @@ pub enum Widget {
         #[serde(default)]
         spacing: Option<f32>,
     },
-    /// Children in rows and columns.
+    /// Children in rows and columns. With `striped` and `header` it is a table.
     Grid {
         /// How many children make a row.
         columns: usize,
+        /// Whether every other row has a shade behind it.
+        #[serde(default)]
+        striped: bool,
+        /// Whether the first row is a header: its texts are drawn in the strong colour.
+        #[serde(default)]
+        header: bool,
         /// The gap between cells, in points; the theme's if not set.
         #[serde(default)]
         spacing: Option<f32>,
@@ -965,6 +975,8 @@ impl Widget {
             Kind::Horizontal => Widget::Horizontal { spacing: None },
             Kind::Grid => Widget::Grid {
                 columns: 2,
+                striped: false,
+                header: false,
                 spacing: None,
             },
             Kind::Group => Widget::Group { spacing: None },
@@ -1334,6 +1346,8 @@ impl Widget {
             ],
             Widget::Grid {
                 columns,
+                striped,
+                header,
                 spacing: s,
             } => vec![
                 Prop::Count {
@@ -1342,6 +1356,8 @@ impl Widget {
                     min: 1,
                     max: 32,
                 },
+                flag("Striped rows", striped),
+                flag("Header row", header),
                 spacing(s),
             ],
             Widget::Collapsing { title, open } => vec![text("Title", title), flag("Open", open)],
@@ -1422,6 +1438,7 @@ mod tests {
                     monospace: true,
                     color: Some(crate::theme::Rgb::new(200, 0, 0)),
                     size: Some(20.0),
+                    link: "https://example.com".into(),
                 },
             ],
         };

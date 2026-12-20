@@ -2,7 +2,7 @@
 //! use's inputs, and editing a component's own tree on the canvas.
 
 use angland_model::{
-    Component, ComponentId, Node, NodeId, Param, ParamKind, Widget, is_param_name,
+    Component, ComponentId, Document, Node, NodeId, Param, ParamKind, Widget, is_param_name,
 };
 use egui::{Button, ComboBox, RichText, Ui};
 
@@ -47,9 +47,19 @@ impl App {
 
     /// Shows the component's own tree on the canvas, to change it.
     pub(crate) fn edit_component(&mut self, id: ComponentId) {
-        let Some(name) = self.doc.component(id).map(|c| c.name.clone()) else {
+        let Some((name, from)) = self
+            .doc
+            .component(id)
+            .map(|c| (c.name.clone(), c.from.clone()))
+        else {
             return;
         };
+        if let Some(file) = from {
+            self.problem(format!(
+                "{name} comes from {file}: open that file to change it."
+            ));
+            return;
+        }
         self.editing = Some(id);
         self.draft = None;
         self.select_only(None);
@@ -115,6 +125,134 @@ impl App {
         }
     }
 
+    /// Reads the files a design that was just opened imports components from. Only a design
+    /// opened from a file on disk can: the browser has no files.
+    pub(crate) fn read_imports(&mut self, doc: &mut Document, path: Option<&std::path::Path>) {
+        if doc.imports().is_empty() {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = path {
+            for problem in doc.resolve_imports_beside(path) {
+                self.problem(problem);
+            }
+            return;
+        }
+        let _ = path;
+        self.problem(
+            "This design uses components from other files, which can't be read here, so they are \
+             drawn as notes. Open it in the desktop program."
+                .into(),
+        );
+    }
+
+    /// Brings the components of a design file into this one.
+    pub(crate) fn import_file(
+        &mut self,
+        file_name: &str,
+        path: Option<&std::path::Path>,
+        text: &str,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let Some(here) = self.source.path.clone() else {
+            self.problem("Save this design first: an import is named by where the file is.".into());
+            return;
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (file_name, path, text);
+            self.problem("Importing needs the desktop program: the browser has no files.".into());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = path else {
+                self.problem(format!("{file_name} has no place on disk to import from."));
+                return;
+            };
+            let other = match Document::from_ron(text) {
+                Ok(d) => d,
+                Err(e) => {
+                    self.problem(format!("Could not read {file_name}: {e}"));
+                    return;
+                }
+            };
+            let named = relative_path(here.parent().unwrap_or(std::path::Path::new("")), path);
+            match self.doc.add_import(&named, &other, &[]) {
+                Ok(n) => self.status = format!("Imported {n} component(s) from {named}."),
+                Err(e) => self.problem(format!("Could not import {file_name}: {e}")),
+            }
+        }
+    }
+
+    /// The window that lists the files this design imports components from.
+    pub(crate) fn imports_window(&mut self, ctx: &egui::Context) {
+        if !self.show_imports {
+            return;
+        }
+        let mut open = true;
+        let (mut add, mut reload, mut remove) = (false, false, None);
+        egui::Window::new("Imported files")
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    "Components made in other design files. They can be used here but only \
+                     changed in their own file, which is read again when this one is opened.",
+                );
+                for import in self.doc.imports() {
+                    ui.horizontal(|ui| {
+                        ui.label(&import.path);
+                        ui.weak(format!("{} component(s)", import.components.len()));
+                        if ui.button("Remove").clicked() {
+                            remove = Some(import.path.clone());
+                        }
+                    });
+                }
+                if self.doc.imports().is_empty() {
+                    ui.weak("None yet.");
+                }
+                ui.horizontal(|ui| {
+                    add = ui.button("Add a file…").clicked();
+                    reload = ui
+                        .add_enabled(!self.doc.imports().is_empty(), Button::new("Read again"))
+                        .clicked();
+                });
+            });
+        if !open {
+            self.show_imports = false;
+        }
+        if add {
+            self.files.open_import(ctx);
+        }
+        if reload {
+            let mut doc = (*self.doc).clone();
+            let path = self.source_path();
+            self.read_imports(&mut doc, path.as_deref());
+            if doc != *self.doc {
+                *self.doc = doc;
+            }
+            self.status = "Read the imported files again.".into();
+        }
+        if let Some(path) = remove {
+            match self.doc.remove_import(&path) {
+                Ok(()) => self.status = format!("Stopped importing {path}."),
+                Err(e) => self.problem(format!("Could not stop importing {path}: {e}")),
+            }
+        }
+    }
+
+    /// Where the design came from, where there is such a thing.
+    fn source_path(&self) -> Option<std::path::PathBuf> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.source.path.clone()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+    }
+
     /// Asks for a name, then makes a component of the selected widgets.
     pub(crate) fn start_make_component(&mut self) {
         let n = self.doc.components().len() + 1;
@@ -166,7 +304,13 @@ impl App {
                     self.status = format!("Made the component {}.", name.trim());
                     return;
                 }
-                Err(e) => self.problem(format!("Could not make a component: {e}")),
+                Err(e) => {
+                    let text = format!("Could not make a component: {e}");
+                    match ids.first() {
+                        Some(first) => self.problem_with(text, *first),
+                        None => self.problem(text),
+                    }
+                }
             }
         }
         self.naming = Some(name);
@@ -183,7 +327,13 @@ impl App {
             .doc
             .components()
             .iter()
-            .map(|c| (c.id, c.name.clone()))
+            .map(|c| {
+                let name = match &c.from {
+                    Some(file) => format!("{} ({file})", c.name),
+                    None => c.name.clone(),
+                };
+                (c.id, name)
+            })
             .collect();
         if list.is_empty() {
             ui.weak("None yet: select widgets, then Edit > Make component.");
@@ -419,11 +569,43 @@ impl App {
     }
 }
 
+/// How to get to `file` from the folder `dir`, with `/` between the parts, going up with `..` if
+/// it is not inside it. A file on another drive is named in full.
+#[cfg(not(target_arch = "wasm32"))]
+fn relative_path(dir: &std::path::Path, file: &std::path::Path) -> String {
+    use std::path::Component as Part;
+    let (dir, file): (Vec<_>, Vec<_>) = (dir.components().collect(), file.components().collect());
+    let same = dir.iter().zip(&file).take_while(|(a, b)| a == b).count();
+    let named = if same == 0 {
+        file.iter().collect::<std::path::PathBuf>()
+    } else {
+        let mut out = std::path::PathBuf::new();
+        for _ in &dir[same..] {
+            out.push(Part::ParentDir);
+        }
+        for part in &file[same..] {
+            out.push(part);
+        }
+        out
+    };
+    named.to_string_lossy().replace('\\', "/")
+}
+
 #[cfg(test)]
 mod tests {
     use angland_model::Kind;
 
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_import_is_named_by_the_way_from_the_design_to_the_file() {
+        use std::path::Path;
+        let name = |d: &str, f: &str| super::relative_path(Path::new(d), Path::new(f));
+        assert_eq!(name("/a/b", "/a/b/parts.frx"), "parts.frx");
+        assert_eq!(name("/a/b", "/a/b/c/parts.frx"), "c/parts.frx");
+        assert_eq!(name("/a/b", "/a/shared/parts.frx"), "../shared/parts.frx");
+    }
 
     /// An app with a vertical layout of two labels, the second bound to `account.name`.
     fn app_with_labels() -> (App, Vec<NodeId>) {

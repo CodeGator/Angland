@@ -155,8 +155,9 @@ const GUIDE: &[Section] = &[
             "• Rich label: Text in runs, one after another, that wrap like a line of text. Each \
              run has its own text, marks (B bold, I italic, U underline, S strikethrough, M \
              monospace), and, if you tick them, its own colour and size. Use the arrows to \
-             reorder runs, and Add a run for more. Every run's text is translated like a \
-             label's. samples/rich-text.frx shows one.",
+             reorder runs, and Add a run for more. A run with a web address in Link opens \
+             it when clicked. Every run's text is translated like a label's. \
+             samples/rich-text.frx shows one.",
             "• Button: Raises an Action when clicked, and can have a Shortcut such as Ctrl+S.",
             "• Text edit: A box for typing, one line or, with Multiline, several. It has a Hint \
              shown while it is empty.",
@@ -189,7 +190,8 @@ const GUIDE: &[Section] = &[
             "• Vertical layout and Horizontal layout: Place what is inside in a column, or in a \
              row. Spacing is the gap between items; leave it off to use the theme's.",
             "• Grid: Places what is inside in rows and columns, as many Columns as you set, in \
-             reading order.",
+             reading order. Tick Striped rows to shade every other row, and Header row to \
+             draw the first row in the strong colour: that makes it a table.",
             "• Group: A column drawn inside a border.",
             "• Collapsing header: A column with a Title that opens and closes. Open sets \
              whether it starts open. In Design it is always open, so you can reach what is \
@@ -359,6 +361,16 @@ const GUIDE: &[Section] = &[
             "Names must be single Rust names: letters, digits and underscores, with no \
              spaces or dots. Choose Apply to put the name and inputs in the component. \
              Select a use to fill in its inputs in the Inspector.",
+            "## Components from other files",
+            "Components can live in a design file of their own and be used by many designs. \
+             Save your design first, then choose Edit > Imported files… > Add a file… and \
+             pick the .frx. Its components join the palette, marked with the file's name. \
+             They can be used but not changed here: open their own file to change one. The \
+             design keeps only the file's name, and reads the file again whenever it is \
+             opened, so a change reaches every design that uses it. Keep the files in the \
+             same relative places; angland-cli and angland-build read them too. \
+             samples/imports.frx uses components.frx. The browser can't read other files, \
+             so there the components are drawn as notes.",
             "## Good to know",
             "• A component can't hold windows, modal dialogs, panels or repeated rows, and \
              a use can't be copied into another document. Copy the \
@@ -401,7 +413,9 @@ const GUIDE: &[Section] = &[
             "• Checks: the list for the design as it is now, in the order of the widgets.",
             "Double-click a row that is about a widget to select it on the canvas and in \
              the lists. If the widget is inside a component, the component is opened for \
-             you; right-click a check about a use for Edit component.",
+             you; right-click a check about a use for Edit component. When a check is about one \
+             property, such as the binding or the shortcut, the inspector marks it and \
+             scrolls to it.",
         ],
         pictures: &[],
     },
@@ -533,7 +547,7 @@ const GUIDE: &[Section] = &[
              fn(&str) -> String. The code calls it on each text the user reads, so the text \
              written in the design is the key. File > Export texts… saves every such text as a \
              JSON file that maps each one to itself, for a translator to fill in; \
-             angland-cli texts design.frx -o texts.json does the same from a terminal.",
+             angland-cli texts design.frx -o texts.json does the same from a terminal (add --pot for a gettext template). In Preview, Load .po… shows the design in the language of a .po file.",
             "To make the code from outside Angland, use angland-cli generate design.frx -o \
              ui.rs, which can also check that the file is up to date. Or call the angland-build \
              crate from a build.rs, so that the code is made again whenever the design changes. \

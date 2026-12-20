@@ -113,6 +113,7 @@ impl App {
         });
         ui.separator();
         let mut go = None;
+        let mut property = None;
         let mut edit = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -147,15 +148,29 @@ impl App {
                         ui.label(RichText::new(text).color(warn));
                     }
                     for id in self.check_order() {
-                        for text in self.findings.by_node.get(&id).into_iter().flatten() {
+                        for (index, text) in self
+                            .findings
+                            .by_node
+                            .get(&id)
+                            .into_iter()
+                            .flatten()
+                            .enumerate()
+                        {
                             let response = ui
                                 .selectable_label(
                                     self.selected == Some(id),
                                     RichText::new(text).color(warn),
                                 )
-                                .on_hover_text("Double-click to go to the widget");
+                                .on_hover_text("Double-click to go to the widget and its property");
                             if response.double_clicked() {
                                 go = Some(id);
+                                property = self
+                                    .findings
+                                    .props
+                                    .get(&id)
+                                    .and_then(|p| p.get(index))
+                                    .copied()
+                                    .flatten();
                             }
                             if let Some(Widget::Use { component, .. }) =
                                 self.doc.get(id).map(|n| &n.widget)
@@ -177,6 +192,7 @@ impl App {
         }
         if let Some(id) = go {
             self.go_to(id);
+            self.focus_property = property;
         }
     }
 
