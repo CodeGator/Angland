@@ -235,6 +235,21 @@ fn lay_out(out: &mut Out, plan: &Plan, n: &Node, width: Size, height: Size) {
             out.line(".response");
             out.line(".rect");
         }
+        Widget::MenuBar => {
+            out.open("egui::MenuBar::new().ui(ui, |ui| {");
+            fit(out, width, height);
+            place_children(out, plan, n, width, height);
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
+        Widget::Menu { title } => {
+            out.open(&format!("ui.menu_button({}, |ui| {{", plan.text(title)));
+            place_children(out, plan, n, width, height);
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
         Widget::Grid { spacing, .. } => {
             out.open("ui.scope(|ui| {");
             fit(out, width, height);

@@ -200,6 +200,10 @@ const GUIDE: &[Section] = &[
             "• Panel: Fixed to the Side of the whole design (top, bottom, left or right), with a \
              Size, and optionally Can be dragged bigger. The rest of the design fills what is \
              left. A panel can only go directly in the top layout.",
+            "• Menu bar: A row of menus. Put it in a top Panel to make the bar across the \
+             top of a window. See Menus.",
+            "• Menu: A title that opens a list of what is inside it: buttons, tick boxes, \
+             separators and other menus. See Menus.",
             "A layout can hold other layouts, down to 64 levels deep.",
         ],
         pictures: &[],
@@ -266,6 +270,24 @@ const GUIDE: &[Section] = &[
              mistake never hides anything, and the Code panel warns about it.",
             "Window, Modal dialog and Tabs also have a Binding: the value that says whether they \
              are open, or which page is showing.",
+        ],
+        pictures: &[],
+    },
+    Section {
+        title: "Menus",
+        text: &[
+            "A menu bar is a Menu bar widget with a Menu for each title: File, Edit, Help. \
+             Add a Panel on the top edge, drop a Menu bar in it, and drop Menus on the bar.",
+            "What is in a menu is made of the widgets you already have. A Button is a menu \
+             item: its Action is what your program hears when it is chosen, and its \
+             Shortcut (such as Ctrl+S) works anywhere in the window. A Checkbox is a ticked \
+             item, kept in its Binding. A Separator is a line between groups of items. A \
+             Menu inside a Menu is a submenu.",
+            "The canvas draws every menu open, so that you can reach what is inside. \
+             Preview and your program draw them closed, and open them when they are \
+             clicked.",
+            "Choosing a menu item closes the menu. A menu item that raises no action does \
+             nothing, so give each Button an Action.",
         ],
         pictures: &[],
     },

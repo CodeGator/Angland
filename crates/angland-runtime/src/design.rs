@@ -387,6 +387,14 @@ mod tests {
                 if floating && !design {
                     continue;
                 }
+                // What is in a menu is only drawn while the menu is open.
+                let in_menu = doc
+                    .parent_of(*id)
+                    .and_then(|(p, _)| doc.get(p))
+                    .is_some_and(|p| matches!(p.widget, angland_model::Widget::Menu { .. }));
+                if in_menu && !design {
+                    continue;
+                }
                 let rect = state.rect_of(*id);
                 assert!(rect.is_some(), "design={design}: {id:?} was not drawn");
             }

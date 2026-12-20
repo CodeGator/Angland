@@ -98,11 +98,16 @@ pub enum Kind {
     /// A container against an edge of the screen, with the rest of the design in what is left.
     /// It can only go directly in the top layout.
     Panel,
+    /// A row of menus, usually at the top of the window (put in a top panel).
+    MenuBar,
+    /// A menu: a title that opens a list of what is inside (buttons, tick boxes, separators and
+    /// other menus). Put it in a menu bar, or in another menu for a submenu.
+    Menu,
 }
 
 impl Kind {
     /// Every kind, in the order the palette shows them.
-    pub const ALL: [Kind; 27] = [
+    pub const ALL: [Kind; 29] = [
         Kind::Vertical,
         Kind::Horizontal,
         Kind::Grid,
@@ -114,6 +119,8 @@ impl Kind {
         Kind::Window,
         Kind::Modal,
         Kind::Panel,
+        Kind::MenuBar,
+        Kind::Menu,
         Kind::Label,
         Kind::Button,
         Kind::TextEdit,
@@ -164,6 +171,8 @@ impl Kind {
             Kind::Window => "Window",
             Kind::Modal => "Modal dialog",
             Kind::Panel => "Panel",
+            Kind::MenuBar => "Menu bar",
+            Kind::Menu => "Menu",
         }
     }
 
@@ -181,7 +190,9 @@ impl Kind {
             | Kind::Tabs
             | Kind::Window
             | Kind::Modal
-            | Kind::Panel => Category::Layouts,
+            | Kind::Panel
+            | Kind::MenuBar
+            | Kind::Menu => Category::Layouts,
             Kind::Label | Kind::Button | Kind::TextEdit | Kind::Checkbox | Kind::Hyperlink => {
                 Category::Basic
             }
@@ -632,6 +643,14 @@ pub enum Widget {
         /// Whether the user can drag its edge to make it bigger.
         resizable: bool,
     },
+    /// Menus side by side, usually in a top panel.
+    MenuBar,
+    /// Children in a list that opens from its title: buttons, tick boxes, separators and other
+    /// menus (which are submenus). In the designer it is drawn open, so that it can be edited.
+    Menu {
+        /// What the menu is called on the bar.
+        title: String,
+    },
     /// Children in a dialog over the rest, which is dimmed, shown while its flag is true.
     Modal {
         /// The name of the flag that says whether it is shown. Empty: the widget keeps its own.
@@ -877,6 +896,10 @@ impl Widget {
                 open: true,
             },
             Kind::ScrollArea => Widget::ScrollArea,
+            Kind::MenuBar => Widget::MenuBar,
+            Kind::Menu => Widget::Menu {
+                title: "Menu".into(),
+            },
             Kind::Repeat => Widget::Repeat {
                 list: String::new(),
                 rows: 3,
@@ -936,6 +959,8 @@ impl Widget {
             Widget::Modal { .. } => Kind::Modal,
             Widget::Panel { .. } => Kind::Panel,
             Widget::ScrollArea => Kind::ScrollArea,
+            Widget::MenuBar => Kind::MenuBar,
+            Widget::Menu { .. } => Kind::Menu,
         }
     }
 
@@ -949,7 +974,7 @@ impl Widget {
     #[must_use]
     pub fn flow(&self) -> Option<Flow> {
         match self {
-            Widget::Horizontal { .. } => Some(Flow::Row),
+            Widget::Horizontal { .. } | Widget::MenuBar => Some(Flow::Row),
             Widget::Grid { .. } => Some(Flow::Grid),
             Widget::Vertical { .. }
             | Widget::Group { .. }
@@ -959,6 +984,7 @@ impl Widget {
             | Widget::Window { .. }
             | Widget::Modal { .. }
             | Widget::Panel { .. }
+            | Widget::Menu { .. }
             | Widget::ScrollArea => Some(Flow::Column),
             _ => None,
         }
@@ -1021,7 +1047,9 @@ impl Widget {
             | Widget::Checkbox { text, .. }
             | Widget::Hyperlink { text, .. } => f(text),
             Widget::TextEdit { hint, .. } => f(hint),
-            Widget::Collapsing { title, .. } | Widget::Window { title, .. } => f(title),
+            Widget::Collapsing { title, .. }
+            | Widget::Window { title, .. }
+            | Widget::Menu { title } => f(title),
             Widget::ComboBox { options, .. } | Widget::RadioGroup { options, .. } => {
                 options.iter_mut().for_each(f);
             }
@@ -1197,7 +1225,7 @@ impl Widget {
                 number("Value", value, 0.0, 1.0, 0.01),
                 flag("Show percentage", show_percentage),
             ],
-            Widget::Spinner | Widget::ScrollArea => Vec::new(),
+            Widget::Spinner | Widget::ScrollArea | Widget::MenuBar => Vec::new(),
             Widget::Separator { vertical } => vec![flag("Vertical", vertical)],
             Widget::Spacer { size } => vec![number("Size", size, 0.0, 512.0, 0.5)],
             Widget::Image { image } => vec![text("Image", image)],
@@ -1234,6 +1262,7 @@ impl Widget {
                 spacing(s),
             ],
             Widget::Collapsing { title, open } => vec![text("Title", title), flag("Open", open)],
+            Widget::Menu { title } => vec![text("Title", title)],
             Widget::Window {
                 title,
                 binding,
@@ -1306,7 +1335,7 @@ mod tests {
             assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
         }
         // ALL is how the palette lists them: nothing may be missing.
-        assert_eq!(Kind::ALL.len(), 27);
+        assert_eq!(Kind::ALL.len(), 29);
     }
 
     #[test]
@@ -1328,12 +1357,23 @@ mod tests {
                 .iter()
                 .any(|p| matches!(p, Prop::Text { label, .. } if *label == "Binding"));
             assert_eq!(binds, has_binding, "{kind:?}");
-            // Only these have nothing to set (a scroll area is sized by its layout).
+            // Only these have nothing to set (a scroll area is sized by its layout, a menu bar
+            // is only a row of menus).
             assert_eq!(
                 props.is_empty(),
-                matches!(kind, Kind::Spinner | Kind::ScrollArea),
+                matches!(kind, Kind::Spinner | Kind::ScrollArea | Kind::MenuBar),
                 "{kind:?}"
             );
         }
+    }
+    #[test]
+    fn menus_hold_buttons_and_other_menus_and_have_a_title() {
+        let mut menu = Widget::new(Kind::Menu);
+        assert!(menu.is_container());
+        assert_eq!(menu.flow(), Some(Flow::Column));
+        assert_eq!(Widget::new(Kind::MenuBar).flow(), Some(Flow::Row));
+        let mut seen = String::new();
+        menu.for_each_text_mut(&mut |t| seen = t.clone());
+        assert_eq!(seen, "Menu", "the title is a text, so it is translated");
     }
 }

@@ -353,6 +353,44 @@ pub(super) fn lay_out(
             .response
             .rect
         }
+        Widget::MenuBar if options.design => {
+            // A plain row, so that every menu in it can be pointed at.
+            ui.horizontal(|ui| {
+                fit_inside(ui, fit);
+                place_children(ui, n, state, options, fit);
+            })
+            .response
+            .rect
+        }
+        Widget::MenuBar => {
+            egui::MenuBar::new()
+                .ui(ui, |ui| {
+                    fit_inside(ui, fit);
+                    place_children(ui, n, state, options, fit);
+                })
+                .response
+                .rect
+        }
+        Widget::Menu { title } if options.design => {
+            // Drawn open, like a collapsing header, or what is in it couldn't be pointed at.
+            ui.group(|ui| {
+                ui.vertical(|ui| {
+                    fit_inside(ui, fit);
+                    ui.strong(title.as_str());
+                    ui.separator();
+                    place_children(ui, n, state, options, fit);
+                })
+            })
+            .response
+            .rect
+        }
+        Widget::Menu { title } => {
+            ui.menu_button(title.as_str(), |ui| {
+                place_children(ui, n, state, options, fit);
+            })
+            .response
+            .rect
+        }
         Widget::Collapsing { title, open } => {
             let mut header = egui::CollapsingHeader::new(title.as_str())
                 .id_salt(n.id.0)

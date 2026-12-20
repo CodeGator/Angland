@@ -40,11 +40,13 @@ generated code passes them to the function. The designer still draws a labelled 
 it cannot run the program's code; drawing the real control would need a plug-in or a project-specific
 designer, which is far larger.
 
-## 4. Tables, menus and rich text
+## 4. Tables and rich text
 
-*Missing:* tables (repeated rows from a `Vec` exist now, so a table is rows laid out in a grid with
-a header), menus (a menu bar with items that raise actions, as most desktop egui programs have),
-and rich text beyond labels.
+*Menus are done* (the Menu bar and Menu kinds; items are the existing Button, Checkbox and
+Separator). *Missing:* tables (repeated rows from a `Vec` exist now, so a table is rows laid out in a
+grid with a header; a striped grid with a header row is the first step, `egui_extras`'s resizable
+table later) and rich text beyond labels (a label of runs, each with its own bold, italic, colour
+and size).
 
 ## 6. Live loading in generated code
 

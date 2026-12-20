@@ -153,6 +153,11 @@ quotes; git has those.
   asking to open a file, quit or leave ends it first). `settings.rs`: `Settings { tour_seen }` kept beside the layout in eframe
   storage; with no saved settings, a saved layout means "used before", so the tour is not shown. File > Preferences has only the tour
   so far. Not tried by hand: the tour has been run in tests, not clicked through.
+- **Menus (roadmap 4, first part, done):** `Kind::MenuBar` and `Kind::Menu` (title) are layouts in the palette; the items are the
+  existing Button (Action, Shortcut), Checkbox and Separator, and a Menu in a Menu is a submenu. The designer draws a Menu open (like a
+  collapsing header) and a bar as a plain row, so everything can be pointed at; Preview and generated code use `egui::MenuBar` and
+  `ui.menu_button`. No placement rules (a Menu outside a bar draws as a menu button). `samples/menus.frx` is compiled in parity.
+  Tables and rich text are still open (roadmap 4).
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

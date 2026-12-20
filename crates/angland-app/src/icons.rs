@@ -35,6 +35,8 @@ pub(crate) fn of(kind: Kind) -> &'static str {
         Kind::Image => icon::IMAGE,
         Kind::Custom => icon::PUZZLE_PIECE,
         Kind::Use => icon::CUBE,
+        Kind::MenuBar => icon::LIST,
+        Kind::Menu => icon::LIST_DASHES,
     }
 }
 

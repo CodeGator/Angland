@@ -1,0 +1,151 @@
+Document(
+    version: 1,
+    root: Node(
+        id: 0,
+        name: "Root",
+        widget: Vertical(
+            spacing: None,
+        ),
+        layout: Layout(
+            width: Fill,
+        ),
+        children: [
+            Node(
+                id: 15,
+                name: "Top",
+                widget: Panel(
+                    side: Top,
+                    size: 28.0,
+                    resizable: false,
+                ),
+                children: [
+                    Node(
+                        id: 14,
+                        name: "Menu bar",
+                        widget: MenuBar,
+                        children: [
+                            Node(
+                                id: 8,
+                                name: "File",
+                                widget: Menu(
+                                    title: "File",
+                                ),
+                                children: [
+                                    Node(
+                                        id: 1,
+                                        name: "New",
+                                        widget: Button(
+                                            text: "New",
+                                            action: "new",
+                                            shortcut: "Ctrl+N",
+                                        ),
+                                    ),
+                                    Node(
+                                        id: 2,
+                                        name: "Open",
+                                        widget: Button(
+                                            text: "Open",
+                                            action: "open",
+                                            shortcut: "Ctrl+O",
+                                        ),
+                                    ),
+                                    Node(
+                                        id: 3,
+                                        name: "Line",
+                                        widget: Separator(
+                                            vertical: false,
+                                        ),
+                                    ),
+                                    Node(
+                                        id: 6,
+                                        name: "Recent",
+                                        widget: Menu(
+                                            title: "Recent",
+                                        ),
+                                        children: [
+                                            Node(
+                                                id: 4,
+                                                name: "Project A",
+                                                widget: Button(
+                                                    text: "Project A",
+                                                    action: "recent_a",
+                                                ),
+                                            ),
+                                            Node(
+                                                id: 5,
+                                                name: "Project B",
+                                                widget: Button(
+                                                    text: "Project B",
+                                                    action: "recent_b",
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                    Node(
+                                        id: 7,
+                                        name: "Quit",
+                                        widget: Button(
+                                            text: "Quit",
+                                            action: "quit",
+                                        ),
+                                    ),
+                                ],
+                            ),
+                            Node(
+                                id: 11,
+                                name: "View",
+                                widget: Menu(
+                                    title: "View",
+                                ),
+                                children: [
+                                    Node(
+                                        id: 9,
+                                        name: "Show grid",
+                                        widget: Checkbox(
+                                            text: "Show grid",
+                                            binding: "show_grid",
+                                        ),
+                                    ),
+                                    Node(
+                                        id: 10,
+                                        name: "Wrap lines",
+                                        widget: Checkbox(
+                                            text: "Wrap lines",
+                                            binding: "wrap_lines",
+                                        ),
+                                    ),
+                                ],
+                            ),
+                            Node(
+                                id: 13,
+                                name: "Help",
+                                widget: Menu(
+                                    title: "Help",
+                                ),
+                                children: [
+                                    Node(
+                                        id: 12,
+                                        name: "About",
+                                        widget: Button(
+                                            text: "About",
+                                            action: "about",
+                                            shortcut: "F1",
+                                        ),
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+            Node(
+                id: 16,
+                name: "Body",
+                widget: Label(
+                    text: "The menus are along the top.",
+                    role: Body,
+                ),
+            ),
+        ],
+    ),
+)

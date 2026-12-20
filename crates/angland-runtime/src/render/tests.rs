@@ -1272,3 +1272,42 @@ fn a_component_used_inside_another_is_given_what_the_outer_one_was() {
         state.values.text.keys()
     );
 }
+
+/// A menu bar of one menu holding a button, in the root. Returns the document and the ids of the
+/// bar, the menu and the button.
+fn menu_doc() -> (Document, NodeId, NodeId, NodeId) {
+    let mut doc = Document::new();
+    let root = doc.root.id;
+    let bar = doc.create(Kind::MenuBar);
+    let menu = doc.create(Kind::Menu);
+    let item = doc.create(Kind::Button);
+    let (bar_id, menu_id, item_id) = (bar.id, menu.id, item.id);
+    doc.insert(root, 0, bar).unwrap();
+    doc.insert(bar_id, 0, menu).unwrap();
+    doc.insert(menu_id, 0, item).unwrap();
+    (doc, bar_id, menu_id, item_id)
+}
+
+#[test]
+fn the_designer_draws_a_menu_open_and_a_running_program_draws_it_closed() {
+    let (doc, bar, menu, item) = menu_doc();
+    let design = draw(
+        &doc,
+        Options {
+            design: true,
+            ..Options::default()
+        },
+    );
+    for id in [bar, menu, item] {
+        assert!(design.rect_of(id).is_some(), "{id:?} in the designer");
+    }
+    let running = draw(&doc, Options::default());
+    assert!(running.rect_of(bar).is_some());
+    assert!(running.rect_of(menu).is_some(), "the title is a button");
+    assert!(
+        running.rect_of(item).is_none(),
+        "what is in a closed menu is not drawn"
+    );
+    // Open, the designer's menu is taller than the bare title.
+    assert!(rect(&design, menu).height() > rect(&running, menu).height());
+}

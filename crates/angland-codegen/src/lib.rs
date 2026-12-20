@@ -1259,4 +1259,32 @@ mod tests {
         );
         assert!(g.code.contains("ui.label(\"?\")"));
     }
+    #[test]
+    fn a_menu_bar_becomes_a_menu_bar_with_menu_buttons() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let bar = doc.create(Kind::MenuBar);
+        let mut menu = doc.create(Kind::Menu);
+        menu.name = "File".into();
+        let mut item = doc.create(Kind::Button);
+        if let Widget::Button {
+            text,
+            action,
+            shortcut,
+        } = &mut item.widget
+        {
+            *text = "Save".into();
+            *action = "save".into();
+            *shortcut = "Ctrl+S".into();
+        }
+        let (bar_id, menu_id) = (bar.id, menu.id);
+        doc.insert(root, 0, bar).unwrap();
+        doc.insert(bar_id, 0, menu).unwrap();
+        doc.insert(menu_id, 0, item).unwrap();
+        let g = generate(&doc, FONTS);
+        assert!(g.code.contains("egui::MenuBar::new().ui(ui"), "{}", g.code);
+        assert!(g.code.contains("ui.menu_button(\"Menu\""), "{}", g.code);
+        assert!(g.code.contains("Action::Save"), "{}", g.code);
+        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+    }
 }
