@@ -17,6 +17,8 @@ pub(super) struct Stash {
     editing: Option<angland_model::ComponentId>,
     source: FileState,
     status: String,
+    /// The panels as they were: the tour brings panes to the front.
+    dock: egui_dock::DockState<crate::dock::Pane>,
 }
 
 /// A node of `kind` named `name`, with `widget` if one is given.
@@ -137,6 +139,7 @@ impl App {
             editing: self.editing.take(),
             source: std::mem::take(&mut self.source),
             status: std::mem::take(&mut self.status),
+            dock: self.dock.clone(),
         };
         self.stash = Some(stash);
         self.draft = None;
@@ -159,6 +162,7 @@ impl App {
             self.editing = stash.editing;
             self.source = stash.source;
             self.status = stash.status;
+            self.dock = stash.dock;
         }
         self.draft = None;
         self.code = None;
@@ -190,7 +194,14 @@ impl App {
             return;
         };
         tour.step = k.min(STEPS.len() - 1);
-        let wanted = STEPS[tour.step].select;
+        let step = &STEPS[tour.step];
+        // The part the card is about is brought to the front, if it is a tab behind another.
+        if let Some(pane) = step.spot.and_then(crate::tour::Spot::pane)
+            && let Some(at) = self.dock.find_tab(&pane)
+        {
+            let _ = self.dock.set_active_tab(at);
+        }
+        let wanted = step.select;
         let mut found = None;
         self.doc.walk(|n| {
             if Some(n.name.as_str()) == wanted {
@@ -301,5 +312,36 @@ mod tests {
         app.end_tour();
         app.start_tour_if_new();
         assert!(app.tour.is_none(), "not again");
+    }
+
+    /// The tab in front in the group that holds `pane`.
+    fn front(app: &App, pane: crate::dock::Pane) -> Option<crate::dock::Pane> {
+        let at = app.dock.find_tab(&pane)?;
+        let leaf = app.dock[at.surface][at.node].get_leaf()?;
+        leaf.tabs.get(leaf.active.0).copied()
+    }
+
+    #[test]
+    fn each_card_brings_its_pane_to_the_front_and_the_layout_comes_back() {
+        use crate::dock::Pane;
+        let mut app = App::blank();
+        // Theme in front of Properties, as when the user last looked at it.
+        let theme = app.dock.find_tab(&Pane::Theme).unwrap();
+        let _ = app.dock.set_active_tab(theme);
+        assert_eq!(front(&app, Pane::Properties), Some(Pane::Theme));
+        let before = app.dock.clone();
+
+        app.begin_tour();
+        app.go_to_tour_step(4);
+        assert_eq!(front(&app, Pane::Properties), Some(Pane::Properties));
+        app.go_to_tour_step(6);
+        assert_eq!(front(&app, Pane::Design), Some(Pane::Preview));
+
+        app.end_tour();
+        assert_eq!(front(&app, Pane::Properties), Some(Pane::Theme));
+        assert_eq!(
+            ron::to_string(&app.dock).unwrap(),
+            ron::to_string(&before).unwrap()
+        );
     }
 }

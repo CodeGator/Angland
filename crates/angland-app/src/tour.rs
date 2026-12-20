@@ -21,8 +21,25 @@ pub(crate) enum Spot {
     Palette,
     Widgets,
     Design,
+    Preview,
     Properties,
     Problems,
+}
+
+impl Spot {
+    /// The pane that shows this part, which the tour brings to the front of its group.
+    pub(crate) fn pane(self) -> Option<crate::dock::Pane> {
+        use crate::dock::Pane;
+        match self {
+            Spot::Menu => None,
+            Spot::Palette => Some(Pane::Palette),
+            Spot::Widgets => Some(Pane::Widgets),
+            Spot::Design => Some(Pane::Design),
+            Spot::Preview => Some(Pane::Preview),
+            Spot::Properties => Some(Pane::Properties),
+            Spot::Problems => Some(Pane::Problems),
+        }
+    }
 }
 
 /// One card of the tour.
@@ -89,12 +106,12 @@ pub(crate) const STEPS: [Step; 9] = [
                program can load, or the generated code can replace.",
     },
     Step {
-        spot: Some(Spot::Design),
+        spot: Some(Spot::Preview),
         select: None,
         title: "Preview and Code",
-        text: "The tabs above the canvas: Preview runs the form, so buttons click and boxes take \
-               text. Code shows the Rust that Angland makes from the design, ready to copy or \
-               export.",
+        text: "Preview, shown now, runs the form, so buttons click and boxes take text. The \
+               Code tab beside it shows the Rust that Angland makes from the design, ready \
+               to copy or export.",
     },
     Step {
         spot: Some(Spot::Problems),

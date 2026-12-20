@@ -52,7 +52,8 @@ impl Pane {
             Pane::Properties => Some(Spot::Properties),
             Pane::Design => Some(Spot::Design),
             Pane::Problems => Some(Spot::Problems),
-            Pane::Theme | Pane::Preview | Pane::Code => None,
+            Pane::Preview => Some(Spot::Preview),
+            Pane::Theme | Pane::Code => None,
         }
     }
 
