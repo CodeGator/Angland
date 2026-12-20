@@ -1108,3 +1108,167 @@ fn the_deepest_nesting_the_designer_allows_is_drawn_on_a_small_stack() {
         .join()
         .expect("drawing did not overflow the stack or panic");
 }
+
+/// A component "Field" (a label saying `{caption}` and a text box bound to the slot `value`, and
+/// one with no binding of its own), used twice in the root: for `user.name` and `user.email`.
+/// Returns the document and the two uses.
+fn two_fields() -> (Document, NodeId, NodeId) {
+    use angland_model::{Arg, Param, ParamKind, Widget};
+    let mut doc = Document::new();
+    let mut body = doc.create(Kind::Vertical);
+    let mut label = doc.create(Kind::Label);
+    if let Widget::Label { text, .. } = &mut label.widget {
+        *text = "{caption}".into();
+    }
+    let mut bound = doc.create(Kind::TextEdit);
+    if let Widget::TextEdit { binding, .. } = &mut bound.widget {
+        *binding = "value".into();
+    }
+    let own = doc.create(Kind::TextEdit);
+    body.children = vec![label, bound, own];
+    let id = doc.add_component("Field", body).unwrap();
+    doc.set_params(
+        id,
+        vec![
+            Param {
+                name: "caption".into(),
+                kind: ParamKind::Text,
+                default: String::new(),
+            },
+            Param {
+                name: "value".into(),
+                kind: ParamKind::Slot,
+                default: String::new(),
+            },
+        ],
+    )
+    .unwrap();
+    let mut ids = Vec::new();
+    for (n, (caption, field)) in [("Name", "user.name"), ("Email", "user.email")]
+        .into_iter()
+        .enumerate()
+    {
+        let mut used = doc.create_use(id).unwrap();
+        used.widget = Widget::Use {
+            component: id,
+            args: vec![
+                Arg {
+                    param: "caption".into(),
+                    value: caption.into(),
+                },
+                Arg {
+                    param: "value".into(),
+                    value: field.into(),
+                },
+            ],
+        };
+        ids.push(used.id);
+        doc.insert(doc.root.id, n, used).unwrap();
+    }
+    (doc, ids[0], ids[1])
+}
+
+#[test]
+fn a_use_is_drawn_as_what_its_component_stands_for_and_can_only_be_pointed_at_as_the_use() {
+    let (doc, first, second) = two_fields();
+    let state = draw(&doc, Options::default());
+    let (a, b) = (rect(&state, first), rect(&state, second));
+    assert!(a.height() > 20.0 && b.height() > 20.0, "{a:?} {b:?}");
+    assert!(b.min.y >= a.max.y - 0.5, "the second is under the first");
+    // Nothing inside a use is a place of its own.
+    let places: Vec<NodeId> = state.rects.iter().map(|(id, _)| *id).collect();
+    assert_eq!(places.len(), 3, "{places:?}");
+    // Pointing at the middle of a use finds the use.
+    assert_eq!(state.node_at(a.center()), Some(first));
+}
+
+#[test]
+fn each_use_keeps_its_own_values_under_the_fields_it_was_given() {
+    let (doc, ..) = two_fields();
+    let state = draw(&doc, Options::default());
+    let keys: Vec<&String> = state.values.text.keys().collect();
+    assert!(state.values.text.contains_key("user.name"), "{keys:?}");
+    assert!(state.values.text.contains_key("user.email"), "{keys:?}");
+    // The box with no binding keeps a value of its own in each use.
+    let own: Vec<&&String> = keys.iter().filter(|k| k.starts_with('#')).collect();
+    assert_eq!(own.len(), 2, "{keys:?}");
+}
+
+#[test]
+fn a_use_of_a_component_that_is_not_there_is_drawn_without_trouble() {
+    let (doc, id) = one(Kind::Use, |_| {});
+    let state = draw(&doc, Options::default());
+    assert!(rect(&state, id).width() > 0.0);
+}
+
+#[test]
+fn a_use_has_its_own_size_and_a_hidden_use_takes_no_room() {
+    use angland_model::{Gate, Size};
+    let (mut doc, first, second) = two_fields();
+    let before = rect(&draw(&doc, Options::default()), second).min.y;
+    doc.get_mut(first).unwrap().visible = Gate::Never;
+    let state = draw(&doc, Options::default());
+    assert!(state.rect_of(first).is_none());
+    assert!(rect(&state, second).min.y < before - 10.0);
+    doc.get_mut(second).unwrap().layout.width = Size::Fixed(123.0);
+    let state = draw(&doc, Options::default());
+    assert!((rect(&state, second).width() - 123.0).abs() < 1.0);
+}
+
+#[test]
+fn a_component_used_inside_another_is_given_what_the_outer_one_was() {
+    use angland_model::{Arg, Param, ParamKind, Widget};
+    let (mut doc, ..) = two_fields();
+    let field = doc.components()[0].id;
+    let body = doc.create(Kind::Horizontal);
+    let outer = doc.add_component("Person", body).unwrap();
+    doc.set_params(
+        outer,
+        vec![
+            Param {
+                name: "who".into(),
+                kind: ParamKind::Slot,
+                default: String::new(),
+            },
+            Param {
+                name: "title".into(),
+                kind: ParamKind::Text,
+                default: "Anyone".into(),
+            },
+        ],
+    )
+    .unwrap();
+    let mut inner = doc.create_use(field).unwrap();
+    inner.widget = Widget::Use {
+        component: field,
+        args: vec![
+            Arg {
+                param: "caption".into(),
+                value: "{title}".into(),
+            },
+            Arg {
+                param: "value".into(),
+                value: "who".into(),
+            },
+        ],
+    };
+    let outer_root = doc.component(outer).unwrap().root.id;
+    doc.insert(outer_root, 0, inner).unwrap();
+    let mut used = doc.create_use(outer).unwrap();
+    used.widget = Widget::Use {
+        component: outer,
+        args: vec![Arg {
+            param: "who".into(),
+            value: "boss.name".into(),
+        }],
+    };
+    let id = used.id;
+    doc.insert(doc.root.id, 2, used).unwrap();
+    let state = draw(&doc, Options::default());
+    assert!(rect(&state, id).height() > 20.0);
+    assert!(
+        state.values.text.contains_key("boss.name"),
+        "{:?}",
+        state.values.text.keys()
+    );
+}

@@ -52,7 +52,7 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
     // The pictures of image widgets (egui reads them from bytes, with its loaders installed) and
     // what each binding keeps: worked out when the document changes, not every frame.
     egui_extras::install_image_loaders(ui.ctx());
-    derived(ui.ctx(), doc);
+    let drawn = derived(ui.ctx(), doc);
     let style = std::sync::Arc::new(crate::theme::style_with_base(
         ui.ctx(),
         &doc.theme,
@@ -68,7 +68,7 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
             cross: Align::Auto,
             id: u64::MAX,
         };
-        node(ui, &doc.root, state, options, top);
+        node(ui, &drawn.root, state, options, top);
     });
 }
 
@@ -158,8 +158,11 @@ fn node_drawn(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around
             })
         })
     });
-    // What is cut off by a scroll area can't be pointed at, so it is not a place either.
-    state.record(n.id, rect.intersect(ui.clip_rect()));
+    // What is cut off by a scroll area can't be pointed at, so it is not a place either, nor is
+    // what is inside a use: it can only be pointed at as the use.
+    if !is_inside_use(n.id) {
+        state.record(n.id, rect.intersect(ui.clip_rect()));
+    }
     outer
 }
 

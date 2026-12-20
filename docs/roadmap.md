@@ -23,7 +23,7 @@ takes the values and a `&mut` for each slot. Several files (importing a componen
 
 1. Model (**done**): `Component`, `Param`, `Widget::Use`, saved in the file, checks on load. Copy and
    paste of a use between documents is not done (step 4).
-2. Runtime: drawing a `Use` by expanding the component with its inputs filled in.
+2. Runtime (**done**): drawing a `Use` by expanding the component with its inputs filled in.
 3. Codegen: one function per component, the calls, names and types of slots; compiled and compared
    with the designer in `angland-codegen-check`.
 4. Designer: "Make component" from a selection, the palette lists components, the inspector edits a

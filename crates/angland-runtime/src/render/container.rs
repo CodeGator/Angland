@@ -49,7 +49,7 @@ pub(super) fn children(ui: &mut Ui, n: &Node, state: &mut State, options: Option
             ui.end_row();
         }
     }
-    if options.design && n.children.is_empty() {
+    if options.design && n.children.is_empty() && !is_inside_use(n.id) {
         // Room to aim at, and a hint of what the box is for.
         let (rect, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
         ui.painter().text(
