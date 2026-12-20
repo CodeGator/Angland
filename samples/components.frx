@@ -1,0 +1,202 @@
+Document(
+    version: 1,
+    components: [
+        Component(
+            id: 1,
+            name: "Field",
+            params: [
+                Param(
+                    name: "caption",
+                    kind: Text,
+                    default: "Value",
+                ),
+                Param(
+                    name: "value",
+                    kind: Slot,
+                ),
+            ],
+            root: Node(
+                id: 1,
+                name: "Field",
+                widget: Horizontal(
+                    spacing: None,
+                ),
+                children: [
+                    Node(
+                        id: 2,
+                        name: "Label 1",
+                        widget: Label(
+                            text: "{caption}:",
+                            role: Body,
+                        ),
+                        layout: Layout(
+                            width: Fixed(70.0),
+                        ),
+                    ),
+                    Node(
+                        id: 3,
+                        name: "Text edit 1",
+                        widget: TextEdit(
+                            binding: "value",
+                            hint: "{caption}",
+                            multiline: false,
+                        ),
+                    ),
+                ],
+            ),
+        ),
+        Component(
+            id: 2,
+            name: "Section",
+            params: [
+                Param(
+                    name: "title",
+                    kind: Text,
+                    default: "Section",
+                ),
+                Param(
+                    name: "who",
+                    kind: Slot,
+                ),
+            ],
+            root: Node(
+                id: 4,
+                name: "Section",
+                widget: Group(
+                    spacing: None,
+                ),
+                children: [
+                    Node(
+                        id: 5,
+                        name: "Label 2",
+                        widget: Label(
+                            text: "{title}",
+                            role: Heading,
+                        ),
+                    ),
+                    Node(
+                        id: 6,
+                        name: "Component 1",
+                        widget: Use(
+                            component: 1,
+                            args: [
+                                Arg(
+                                    param: "caption",
+                                    value: "{title} name",
+                                ),
+                                Arg(
+                                    param: "value",
+                                    value: "who",
+                                ),
+                            ],
+                        ),
+                    ),
+                    Node(
+                        id: 7,
+                        name: "Button 1",
+                        widget: Button(
+                            text: "Clear {title}",
+                            action: "clear",
+                        ),
+                    ),
+                ],
+            ),
+        ),
+    ],
+    root: Node(
+        id: 0,
+        name: "Root",
+        widget: Vertical(
+            spacing: None,
+        ),
+        layout: Layout(
+            width: Fill,
+        ),
+        children: [
+            Node(
+                id: 8,
+                name: "Label 3",
+                widget: Label(
+                    text: "Components",
+                    role: Heading,
+                ),
+            ),
+            Node(
+                id: 9,
+                name: "Component 2",
+                widget: Use(
+                    component: 1,
+                    args: [
+                        Arg(
+                            param: "caption",
+                            value: "Name",
+                        ),
+                        Arg(
+                            param: "value",
+                            value: "name",
+                        ),
+                    ],
+                ),
+            ),
+            Node(
+                id: 10,
+                name: "Component 3",
+                widget: Use(
+                    component: 1,
+                    args: [
+                        Arg(
+                            param: "caption",
+                            value: "Email",
+                        ),
+                        Arg(
+                            param: "value",
+                            value: "email",
+                        ),
+                    ],
+                ),
+            ),
+            Node(
+                id: 11,
+                name: "Component 4",
+                widget: Use(
+                    component: 2,
+                    args: [
+                        Arg(
+                            param: "title",
+                            value: "Billing",
+                        ),
+                        Arg(
+                            param: "who",
+                            value: "billing_name",
+                        ),
+                    ],
+                ),
+            ),
+            Node(
+                id: 12,
+                name: "Component 5",
+                widget: Use(
+                    component: 2,
+                    args: [
+                        Arg(
+                            param: "title",
+                            value: "Shipping",
+                        ),
+                        Arg(
+                            param: "who",
+                            value: "shipping_name",
+                        ),
+                    ],
+                ),
+            ),
+            Node(
+                id: 13,
+                name: "Button 2",
+                widget: Button(
+                    text: "Save",
+                    action: "save",
+                ),
+            ),
+        ],
+    ),
+)

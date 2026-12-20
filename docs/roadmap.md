@@ -24,8 +24,11 @@ takes the values and a `&mut` for each slot. Several files (importing a componen
 1. Model (**done**): `Component`, `Param`, `Widget::Use`, saved in the file, checks on load. Copy and
    paste of a use between documents is not done (step 4).
 2. Runtime (**done**): drawing a `Use` by expanding the component with its inputs filled in.
-3. Codegen: one function per component, the calls, names and types of slots; compiled and compared
-   with the designer in `angland-codegen-check`.
+3. Codegen (**done**, by the owner's choice written out in place, not one function per component:
+   a slot can be a whole struct of the program's own, whose type Angland can't name): each use
+   is generated as the widgets it stands for, with the inputs filled in; compiled and compared
+   with the designer in `angland-codegen-check` (`samples/components.frx`). One function per
+   component could follow for slots that hold a single value.
 4. Designer: "Make component" from a selection, the palette lists components, the inspector edits a
    use's inputs, and "Edit component" opens the component's own tree on the canvas.
 5. Guide, sample (`samples/components.frx`), and the handoff.

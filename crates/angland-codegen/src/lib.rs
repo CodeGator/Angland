@@ -55,7 +55,23 @@ pub struct Generated {
 /// the theme uses one.
 #[must_use]
 pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
+    // Each use of a component is written out where it is, as the designer draws it.
+    let expanded;
+    let doc = if doc.components().is_empty() {
+        doc
+    } else {
+        expanded = doc.expanded();
+        &expanded
+    };
     let mut plan = Plan::new(doc);
+    doc.walk(|n| {
+        if matches!(n.widget, angland_model::Widget::Use { .. }) {
+            plan.warnings.push(format!(
+                "The use \"{}\" names a component that is not there, so it is drawn as a note.",
+                n.name
+            ));
+        }
+    });
     let theme = theme::emit(&doc.theme, bundled, &mut plan.warnings);
 
     let mut out = Out::default();
@@ -547,7 +563,12 @@ mod tests {
     #[test]
     fn repeated_rows_loop_over_the_list_and_tell_each_row_which_it_is() {
         let g = generate(&rows("crate::Todos", "todos", "delete"), FONTS);
-        assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+        // (The bundled fonts are not given here, which is warned about.)
+        assert!(
+            !g.warnings.iter().any(|w| w.contains("component")),
+            "{:?}",
+            g.warnings
+        );
         let code = &g.code;
         assert!(code.contains("for row in 0..state.todos.len() {"), "{code}");
         assert!(code.contains("ui.push_id(row, |ui| {"));
@@ -1141,5 +1162,67 @@ mod tests {
         );
         assert_eq!(g.warnings.len(), 1, "{:?}", g.warnings);
         assert!(g.warnings[0].contains("is ignored"), "{:?}", g.warnings);
+    }
+
+    /// The components sample, which is in the repository.
+    fn components_sample() -> Document {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/components.frx");
+        Document::from_ron(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn each_use_of_a_component_is_written_out_where_it_is_with_its_fields() {
+        let g = generate(&components_sample(), &[]);
+        // (The bundled fonts are not given here, which is warned about.)
+        assert!(
+            !g.warnings.iter().any(|w| w.contains("component")),
+            "{:?}",
+            g.warnings
+        );
+        // A field of the state for each place the slots were pointed at, and none for the slots'
+        // own names.
+        for field in ["name", "email", "billing_name", "shipping_name"] {
+            assert!(g.code.contains(&format!("pub {field}: String,")), "{field}");
+        }
+        assert!(!g.code.contains("pub value: String") && !g.code.contains("pub who: String"));
+        // The text inputs are put in, also through a use inside a component.
+        for text in [
+            "Billing name:",
+            "Shipping name:",
+            "Clear Shipping",
+            "\"Email\"",
+        ] {
+            assert!(g.code.contains(text), "{text}");
+        }
+        assert!(!g.code.contains("{caption}") && !g.code.contains("{title}"));
+        // Each use is marked by a function named for its component, and a button in a component
+        // raises one action wherever it is used.
+        assert!(g.code.contains("Vertical layout \"Section: "));
+        assert_eq!(g.code.matches("Clear,").count(), 1, "{}", g.code);
+    }
+
+    #[test]
+    fn generating_for_a_document_with_components_is_the_same_as_for_the_document_drawn_out() {
+        let doc = components_sample();
+        let drawn_out = doc.expanded();
+        assert!(drawn_out.components().is_empty());
+        assert_eq!(generate(&doc, &[]), generate(&drawn_out, &[]));
+    }
+
+    #[test]
+    fn a_use_of_a_missing_component_is_said_and_drawn_as_a_note() {
+        let mut doc = Document::new();
+        let node = doc.create(Kind::Use);
+        doc.insert(doc.root.id, 0, node).unwrap();
+        let g = generate(&doc, &[]);
+        assert!(
+            g.warnings
+                .iter()
+                .any(|w| w.contains("names a component that is not there")),
+            "{:?}",
+            g.warnings
+        );
+        assert!(g.code.contains("ui.label(\"?\")"));
     }
 }

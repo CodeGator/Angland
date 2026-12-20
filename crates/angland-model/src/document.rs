@@ -1054,6 +1054,49 @@ impl Document {
         }))
     }
 
+    /// The design as it is drawn and as code is made of it: each use of a component (also inside
+    /// the components) replaced by what it stands for. The use stays as a vertical layout round
+    /// what it stands for, with its own size, margin, style, conditions and id, named after the
+    /// component. The widgets inside get ids made from the use's and their own, so that every use
+    /// has widgets of its own ([`NodeId::is_inside_use`] tells them from the design's).
+    #[must_use]
+    pub fn expanded_root(&self) -> Node {
+        self.expand_node(&self.root, 0)
+    }
+
+    /// A copy of the document with every use put in (see [`Document::expanded_root`]), and so no
+    /// components: what code is generated from.
+    #[must_use]
+    pub fn expanded(&self) -> Document {
+        let mut copy = self.clone();
+        copy.root = self.expanded_root();
+        copy.components.clear();
+        copy
+    }
+
+    fn expand_node(&self, n: &Node, depth: usize) -> Node {
+        let mut copy = n.clone();
+        if matches!(n.widget, Widget::Use { .. }) && depth < MAX_USE_DEPTH {
+            if let Some(mut inner) = self.expand_use(n) {
+                renumber_inside(&mut inner, n.id.0);
+                if let Widget::Use { component, .. } = n.widget
+                    && let Some(c) = self.component(component)
+                {
+                    copy.name = format!("{}: {}", c.name, n.name);
+                }
+                copy.widget = Widget::Vertical { spacing: Some(0.0) };
+                copy.children = vec![self.expand_node(&inner, depth + 1)];
+            }
+            return copy;
+        }
+        copy.children = n
+            .children
+            .iter()
+            .map(|c| self.expand_node(c, depth))
+            .collect();
+        copy
+    }
+
     /// Looks over the components and what uses them, on loading.
     fn check_components(&self) -> Result<(), Error> {
         let bad = |why: String| Err(Error::Invalid(why));
@@ -1204,6 +1247,37 @@ impl Document {
         }
         done.insert(id, size);
         Ok(size)
+    }
+}
+
+/// How many uses inside uses are put in: more is left as it is. (A document read from a file
+/// can't have uses without end; one made some other way might.)
+const MAX_USE_DEPTH: usize = 64;
+
+/// The id of a widget inside a use: made from the use's and its own, with the top bit set, which
+/// no id of the design has.
+fn inside(use_id: u64, id: u64) -> u64 {
+    let mut x = use_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ id.wrapping_mul(0xBF58_476D_1CE4_E5B9).rotate_left(17);
+    x ^= x >> 31;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 29;
+    x | (1 << 63)
+}
+
+fn renumber_inside(n: &mut Node, use_id: u64) {
+    n.id = NodeId(inside(use_id, n.id.0));
+    for c in &mut n.children {
+        renumber_inside(c, use_id);
+    }
+}
+
+impl NodeId {
+    /// Whether this is the id of a widget inside a use (see [`Document::expanded_root`]), and not
+    /// of one in the design or in a component.
+    #[must_use]
+    pub fn is_inside_use(self) -> bool {
+        self.0 >> 63 == 1
     }
 }
 

@@ -160,7 +160,7 @@ fn node_drawn(ui: &mut Ui, n: &Node, state: &mut State, options: Options, around
     });
     // What is cut off by a scroll area can't be pointed at, so it is not a place either, nor is
     // what is inside a use: it can only be pointed at as the use.
-    if !is_inside_use(n.id) {
+    if !n.id.is_inside_use() {
         state.record(n.id, rect.intersect(ui.clip_rect()));
     }
     outer

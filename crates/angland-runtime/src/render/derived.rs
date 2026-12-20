@@ -70,7 +70,7 @@ pub(super) fn derived(ctx: &egui::Context, doc: &Document) -> std::sync::Arc<Der
                 });
         }
     };
-    let root = expand_uses(doc, &doc.root, 0);
+    let root = doc.expanded_root();
     root.walk_outside_rows(&mut |n| {
         add(n);
         // Each drawn row has values of its own, under names made from its place in the list.
@@ -90,56 +90,6 @@ pub(super) fn derived(ctx: &egui::Context, doc: &Document) -> std::sync::Arc<Der
     });
     ctx.data_mut(|d| d.insert_temp(derived_id(), std::sync::Arc::clone(&made)));
     made
-}
-
-/// How many uses inside uses are put in: more is left as the `?` they would be without a component.
-/// (A document the designer made can't have uses without end; one built some other way might.)
-const MAX_USE_DEPTH: usize = 64;
-
-/// What the id of a widget inside a use is drawn under: made from the use's and its own, so that
-/// every use of a component has widgets of its own (their values, and what the layouts remember),
-/// and so that it can be told from the id of a widget in the design, which never has the top bit
-/// set.
-fn inside(use_id: u64, id: u64) -> u64 {
-    let mut x = use_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ id.wrapping_mul(0xBF58_476D_1CE4_E5B9).rotate_left(17);
-    x ^= x >> 31;
-    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^= x >> 29;
-    x | (1 << 63)
-}
-
-/// Whether a node is part of what a use stands for, and not a widget of the design itself.
-pub(super) fn is_inside_use(id: NodeId) -> bool {
-    id.0 >> 63 == 1
-}
-
-fn renumber_inside(n: &mut Node, use_id: u64) {
-    n.id = NodeId(inside(use_id, n.id.0));
-    for c in &mut n.children {
-        renumber_inside(c, use_id);
-    }
-}
-
-/// `n` with each use of a component in it (and in what that holds) replaced by what it stands for.
-/// The use itself stays as a layout round it, keeping its own size, margin, style and conditions
-/// and the id it has in the design.
-pub(super) fn expand_uses(doc: &Document, n: &Node, depth: usize) -> Node {
-    let mut copy = n.clone();
-    if matches!(n.widget, Widget::Use { .. }) && depth < MAX_USE_DEPTH {
-        if let Some(mut inner) = doc.expand_use(n) {
-            renumber_inside(&mut inner, n.id.0);
-            copy.widget = Widget::Vertical { spacing: Some(0.0) };
-            copy.children = vec![expand_uses(doc, &inner, depth + 1)];
-        }
-        return copy;
-    }
-    copy.children = n
-        .children
-        .iter()
-        .map(|c| expand_uses(doc, c, depth))
-        .collect();
-    copy
 }
 
 /// The rows of a Repeat as the Repeat's `i`th row has them: the same widgets, each bound to the
