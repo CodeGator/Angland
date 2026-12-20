@@ -15,20 +15,22 @@ program or turn it into Rust code. It runs as a desktop program and in a web bro
 
 ![The designer with a form open and its Create button selected](docs/images/designer.png)
 
-**Status:** version 0.2.0 is under construction; 0.1.0 is the latest release. See [HANDOFF.md](HANDOFF.md).
+**Status:** version 0.4.0 is under construction; 0.3.0 is the latest release. See [HANDOFF.md](HANDOFF.md).
 
 ## Features
 
 - **Design by dragging**: widgets from a palette into vertical, horizontal, grid and other
   layouts, with properties, themes and fonts set beside the canvas. Select several widgets at
-  once, and copy and paste them between designs.
+  once, and copy and paste them between designs. Tables, menus and rich text are there too, and
+  parts of a design can be made into components, in the file or imported from other files.
 - **Preview** the design as it will run, in light or dark and at phone, tablet or desktop sizes.
 - **Load it at run time** with the `angland-runtime` crate, and see edits to the `.frx` file
   appear live.
 - **Or generate Rust** (Code view, File → Export Rust, `angland-cli generate`, or a `build.rs`
   step) that needs only egui, version 0.36 exactly. The code keeps its values in a type of your own
   program, raises actions for your buttons, repeats rows for your lists, and can call your own
-  function to translate every text. It can also write an `egui_kittest` snapshot test of the screen.
+  function to translate every text (a `.pot` template can be exported, and Preview shows a `.po`
+  file). It can also write an `egui_kittest` snapshot test of the screen.
 - **Bind to your program**: widgets, conditions, keyboard shortcuts and custom widgets of your own.
 
 ## Screenshots

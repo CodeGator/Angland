@@ -104,7 +104,11 @@ quotes; git has those.
   (labels, buttons, checkbox, hint, link, tab pages, titles, tooltips, combo and radio items); the text
   written in the designer is the key, and the designer and Preview show it as written. Not translated:
   the "Not a web address" note and Custom widgets' own text. `samples/translated.frx` is compiled by
-  `angland-codegen-check`. **Texts export:** `angland_codegen::texts`/`texts_json` list the same texts (a test keeps them in step with what the code translates); File > Export texts… saves `texts.json` (and Export texts for gettext… a `.pot`), and `angland-cli texts <design> [-o file] [--pot] [--force]` prints or writes it (never replaces a file without `--force`). **Preview language:** Preview > Load .po… reads translations (`parse_po`) and shows a translated copy of the document (`translated`); the document and the generated code are untouched.
+  `angland-codegen-check`.
+  **Texts export:** `angland_codegen::texts` lists them (a test keeps it in step with the code);
+  File > Export texts… (JSON, or `.pot`) and `angland-cli texts [-o file] [--pot] [--force]` write
+  it, never over a file without `--force`. **Preview language:** Load .po… (`parse_po`) shows a
+  translated copy of the document (`translated`); the document and the code are untouched.
 - **Limits and failures (audit, done):** `Document::from_ron` refuses a file over 64 MB, over 16 fonts, a
   font over 12 MB, or a picture over 4 MB / 8192 px a side (header read by `image_size`), and brings
   `Repeat.rows` to 1..=`Widget::MAX_ROWS` (20). A save snapshots the document (`App::saving`), so one that
@@ -131,7 +135,11 @@ quotes; git has those.
   `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
   release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.2.0
   (Help > Check for updates should offer 0.3.0). `cargo deny` passes (checked for the 0.3.0 release).
-- **Imports (roadmap 3, done):** `angland-model/src/imports.rs`. A design saves `imports: [Import(path, components: [ImportedName(name, id)])]`; the components themselves are not saved (`Component::from` is `Some(path)`, `#[serde(skip)]`, and `own_only` filters them). `resolve_imports(read)` re-reads each file and brings a component in with its own uses expanded and fresh node ids (ids of uses stay: the saved `id`); `Document::load_file[_strict]` (native) is what the CLI, `angland-build`, the reloader and the sample build use. Read-only: remove/rename/set_params refuse. App: Edit > Imported files…, `components_ui.rs` (`import_file`, `read_imports`, `imports_window`); the browser can't read them. `samples/imports.frx` uses `components.frx`.
+- **Imports (roadmap 3, done):** `angland-model/src/imports.rs`. The file saves `imports` (path and
+  the names and ids of the components used); the components are not saved (`Component::from` is set,
+  `#[serde(skip)]`) but read again by `resolve_imports` / `Document::load_file[_strict]`, which the
+  CLI, `angland-build`, the reloader and the sample build use. Read-only here. App: Edit > Imported
+  files… (`components_ui.rs`); not in the browser. `samples/imports.frx` uses `components.frx`.
 - **Components (roadmap 3, steps 1 to 5 done):** designer UI in `angland-app/src/components_ui.rs` (`App::editing` swaps the canvas, tree and selection to a component's tree through `top()`/`top_id()`; Edit > Make component, palette "Components", inspector for a use, banner with name/inputs drafts applied by "Apply"; double-click a use edits it). `angland-model/src/component.rs` and
   `Document::components` (see the roadmap for the plan). A `Widget::Use` is a leaf; `Kind::Use` is not in
   `Kind::ALL`. `Document::get/get_mut/parent_of/walk_all` cover the components' trees as well as the
@@ -148,7 +156,9 @@ quotes; git has those.
   count in the status bar. A warning about a widget inside a use is shown on the use (`Document::use_owners`).
 - **Problems pane (roadmap 16, done):** `Pane::Problems` (`problems_ui.rs`, `dock.rs`). `App::problem` also logs (50, newest first,
   repeats counted) and sets `reveal_problems`, which `show` turns into `dock::show_problems` (splits along the bottom if the pane
-  is closed). It starts closed. `problem_with(text, node)` adds a target; `go_to(id)` selects a widget, entering its component. A check can name its property (`Warning::property`, the inspector's label; `warn_on` in `plan.rs`): the inspector marks that label and, after a double-click on the check, scrolls to it (`App::focus_property`). A failed add, move, paste or Make component names its widget; errors about files, fonts and the like have no target.
+  is closed). It starts closed. `problem_with(text, node)` adds a target; `go_to(id)` selects a widget, entering its component. A check names its property (`Warning::property`, set with `warn_on`): the inspector marks it
+  and scrolls to it after a double-click (`App::focus_property`). Errors about files and fonts have
+  no target.
 - **Welcome tour and Preferences (roadmap 17, done):** `tour.rs` (cards, `mark`/`Spot`, patterned on Dunbrec's), `app/welcome.rs` (the
   example form, `begin_tour` puts the user's document, history, selection and file state in a `Stash` and `end_tour` puts them back;
   asking to open a file, quit or leave ends it first). `settings.rs`: `Settings { tour_seen }` kept beside the layout in eframe
@@ -189,7 +199,8 @@ quotes; git has those.
   `UPDATE_SNAPSHOTS=1` on the owner's GPU). **Not known:** whether the Windows CI runner (no GPU)
   renders it the same; if not, loosen the threshold or skip the test in CI. The generated modules in
   the example carry `#[rustfmt::skip]`, since build.rs rewrites them unformatted.
-- Tables (roadmap 4, done): a Grid with `striped` and `header` (a header row is drawn with `override_text_color` = strong, in the runtime and the generated code alike). A rich label's run may have a `link` (a web address; others are plain text). No resizable `egui_extras` table.
+- **Tables (roadmap 4, done):** a Grid with `striped` and `header` (header cells use the strong
+  text colour); a rich-label run may have a `link`. No resizable `egui_extras` table.
 - Widgets (27): layouts Vertical, Horizontal, Grid, Group, Collapsing header, Repeated rows,
   Scroll area, Tabs, Window, Modal, Panel; Label, Button, Text edit, Check box, Hyperlink; Slider,
   Drag value, Colour picker, Combo box, Radio group; Progress bar, Spinner, Separator, Spacer,
