@@ -6,9 +6,9 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-19)
+## Status (2026-12-20)
 
-- **0.3.0** is the working branch. 0.2.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.2.0:
+- **0.4.0** is the working branch. 0.3.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.3.0:
   installer, portable zip, web zip); the repository is `CodeGator/Angland`, `main` is the last release.
 - Built and checked by tests, clippy and `cargo check` for `wasm32-unknown-unknown`: the model, the
   runtime, and the designer (palette, widget list, canvas with drag-and-drop, inspector, undo and
@@ -129,8 +129,8 @@ quotes; git has those.
   runs `msiexec /passive`, starts the app with `--after-update <report>`), `app/updating.rs` (`Leave::Update`
   asks about unsaved work first; the saved file is reopened). Installed vs portable is the installer's
   `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
-  release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.3.0
-  once 0.4.0 is released. `cargo deny` not run with the new dependencies (`ureq`, `sha2`, `windows-registry`).
+  release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.2.0
+  (Help > Check for updates should offer 0.3.0). `cargo deny` passes (checked for the 0.3.0 release).
 - **Components (roadmap 3, steps 1 to 5 done):** designer UI in `angland-app/src/components_ui.rs` (`App::editing` swaps the canvas, tree and selection to a component's tree through `top()`/`top_id()`; Edit > Make component, palette "Components", inspector for a use, banner with name/inputs drafts applied by "Apply"; double-click a use edits it). `angland-model/src/component.rs` and
   `Document::components` (see the roadmap for the plan). A `Widget::Use` is a leaf; `Kind::Use` is not in
   `Kind::ALL`. `Document::get/get_mut/parent_of/walk_all` cover the components' trees as well as the
