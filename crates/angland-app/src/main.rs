@@ -4,6 +4,13 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let update = angland_app::update_start(&args);
+    // The copy of Angland that installs an update does only that.
+    if let Some(angland_app::UpdateStart::Helper(job)) = &update {
+        angland_app::run_update_helper(job);
+        return Ok(());
+    }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Angland")
         .with_inner_size([1280.0, 800.0])
@@ -20,8 +27,16 @@ fn main() -> eframe::Result {
     // The splash screen is a program of its own, run to its end before the real window is made:
     // eframe shows a window as soon as it has painted once, so a window made first would flash.
     angland_app::run_splash()?;
+    std::thread::spawn(angland_app::tidy_updates);
     // A file the program was started with (double-clicking a `.frx`) is opened, if it can be.
-    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let file = args
+        .first()
+        .filter(|_| update.is_none())
+        .map(std::path::PathBuf::from);
+    let after = match update {
+        Some(angland_app::UpdateStart::After(report)) => Some(report),
+        _ => None,
+    };
     eframe::run_native(
         "Angland",
         options,
@@ -29,6 +44,9 @@ fn main() -> eframe::Result {
             let mut app = angland_app::App::new(cc);
             if let Some(file) = &file {
                 app.open_file(file);
+            }
+            if let Some(report) = &after {
+                app.after_update(report);
             }
             Ok(Box::new(app))
         }),

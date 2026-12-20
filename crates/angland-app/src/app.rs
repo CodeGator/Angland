@@ -7,6 +7,9 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use crate::files::{Event, Files};
 use crate::session::{DragState, Edits, FileState, Title, Tracked};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod updating;
+
 /// What is being dragged: a new widget from the palette, or one already in the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Payload {
@@ -47,6 +50,9 @@ pub(crate) enum Leave {
     /// Close the program. (A browser tab can't be held back, so only on desktop.)
     #[cfg(not(target_arch = "wasm32"))]
     Quit,
+    /// Close the program for an update to be installed.
+    #[cfg(not(target_arch = "wasm32"))]
+    Update,
 }
 
 impl Leave {
@@ -56,6 +62,8 @@ impl Leave {
             Leave::Open => "open another file",
             #[cfg(not(target_arch = "wasm32"))]
             Leave::Quit => "close Angland",
+            #[cfg(not(target_arch = "wasm32"))]
+            Leave::Update => "install the update",
         }
     }
 }
@@ -117,6 +125,18 @@ pub struct App {
     title: Title,
     /// Help > User guide.
     pub(crate) guide: crate::guide::Guide,
+    /// Help > Check for updates, while its window is open.
+    #[cfg(not(target_arch = "wasm32"))]
+    update_check: Option<crate::updates::UpdateCheck>,
+    /// Where updates come from and how they are installed.
+    #[cfg(not(target_arch = "wasm32"))]
+    updater: crate::updates::Setup,
+    /// An update that has been downloaded and checked, waiting for unsaved work to be dealt with.
+    #[cfg(not(target_arch = "wasm32"))]
+    update_ready: Option<crate::updates::Ready>,
+    /// Another copy of the program is running, so the update waits to be asked again.
+    #[cfg(not(target_arch = "wasm32"))]
+    update_blocked: bool,
     /// Whether the About window is open.
     pub(crate) show_about: bool,
     /// Which tab of it is up, and what it has read.
@@ -169,6 +189,14 @@ impl App {
             problem: None,
             title: Title::default(),
             guide: crate::guide::Guide::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            update_check: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            updater: crate::updates::Setup::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            update_ready: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            update_blocked: false,
             show_about: false,
             about: crate::about::AboutState::default(),
         }
@@ -221,6 +249,8 @@ impl App {
                 self.source.may_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Leave::Update => self.install_update(ctx),
         }
     }
 
@@ -344,6 +374,14 @@ impl App {
                         .take()
                         .is_none_or(|saved| saved == *self.doc);
                     self.status = format!("Saved {name}.");
+                    // Before what comes next, which may need to know where the file is.
+                    self.source.name = Some(name.clone());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        self.source.path = path;
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = path;
                     if unchanged {
                         self.source.dirty = false;
                         if let Some(next) = self.source.after_save.take() {
@@ -353,13 +391,6 @@ impl App {
                         self.source.after_save = None;
                         self.status = format!("Saved {name}, but the document changed since.");
                     }
-                    self.source.name = Some(name);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        self.source.path = path;
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    let _ = path;
                 }
                 Event::FontOpened { file_name, bytes } => self.add_font(&file_name, bytes),
                 Event::ImageOpened { file_name, bytes } => self.add_image(&file_name, bytes),
@@ -706,6 +737,11 @@ impl App {
     // ----- Interface -----
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // While the update's window is up, the rest of the program waits.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.updating() {
+            return;
+        }
         const CMD: Modifiers = Modifiers::COMMAND;
         // The more specific shortcut first: Ctrl+Shift+Z would also match Ctrl+Z.
         let redo = KeyboardShortcut::new(CMD | Modifiers::SHIFT, Key::Z);
@@ -878,6 +914,16 @@ impl App {
                     self.guide.bring_up(&ctx);
                     ui.close();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Check for updates…").clicked() {
+                    if self.update_check.is_none() {
+                        self.update_check = Some(crate::updates::UpdateCheck::start(
+                            &ctx,
+                            &self.updater.latest,
+                        ));
+                    }
+                    ui.close();
+                }
                 if ui.button("About Angland").clicked() {
                     self.show_about = true;
                     ui.close();
@@ -920,6 +966,8 @@ impl App {
         self.leave_prompt(&ctx);
         self.about_window(&ctx);
         self.guide.show(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.update_dialogs(&ctx);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         let now = ctx.input(|i| i.time);
@@ -1934,5 +1982,141 @@ mod tests {
             h.frame(&mut app, vec![]);
             assert!(app.guide.open, "section {section}");
         }
+    }
+
+    // ----- Updating (desktop only) -----
+
+    /// A downloaded update in a folder of its own, as the check window hands it over.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ready_update(tag: &str) -> crate::updates::Ready {
+        let folder =
+            std::env::temp_dir().join(format!("angland-update-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).unwrap();
+        let installer = folder.join("Angland-9.0.0-x64.msi");
+        std::fs::write(&installer, b"installer").unwrap();
+        crate::updates::Ready {
+            version: "9.0.0".into(),
+            folder,
+            installer,
+            sha256: "0".repeat(64),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_update_waits_for_unsaved_work_and_is_given_up_if_the_user_cancels() {
+        let mut h = Harness::new();
+        let mut app = App::blank();
+        app.updater = crate::updates::Setup {
+            others: || Ok(false),
+            launch: |_, _| panic!("the helper was started"),
+            ..crate::updates::Setup::default()
+        };
+        app.source.dirty = true;
+        let ready = ready_update("cancel");
+        let folder = ready.folder.clone();
+        app.update_ready = Some(ready);
+        app.request(&h.ctx, Leave::Update);
+        assert_eq!(app.source.ask, Some(Leave::Update));
+        h.frame(&mut app, vec![]);
+        assert!(app.update_ready.is_some(), "still wanted while asked");
+        // "Cancel".
+        app.source.ask = None;
+        h.frame(&mut app, vec![]);
+        assert!(app.update_ready.is_none());
+        assert!(!folder.exists(), "the download is deleted");
+        assert!(!app.source.may_close);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_update_with_nothing_unsaved_starts_the_helper_and_closes_the_program() {
+        static LAUNCHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let h = Harness::new();
+        let mut app = App::blank();
+        app.updater = crate::updates::Setup {
+            others: || Ok(false),
+            launch: |helper, job| {
+                assert!(helper.is_file() && job.is_file());
+                LAUNCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+            ..crate::updates::Setup::default()
+        };
+        app.source.path = Some(std::path::PathBuf::from("Form.frx"));
+        let ready = ready_update("start");
+        let folder = ready.folder.clone();
+        app.update_ready = Some(ready.clone());
+        app.request(&h.ctx, Leave::Update);
+        assert_eq!(LAUNCHED.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(app.source.may_close && app.update_ready.is_none());
+        // The job names the file to open again.
+        let job: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(folder.join("job.json")).unwrap()).unwrap();
+        assert_eq!(job["session"], "Form.frx");
+        assert_eq!(job["version"], "9.0.0");
+        crate::updates::discard(&ready);
+        assert!(!folder.exists());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_update_waits_while_another_copy_of_the_program_is_running() {
+        let mut h = Harness::new();
+        let mut app = App::blank();
+        app.updater = crate::updates::Setup {
+            others: || Ok(true),
+            launch: |_, _| panic!("the helper was started"),
+            ..crate::updates::Setup::default()
+        };
+        let ready = ready_update("others");
+        let folder = ready.folder.clone();
+        app.update_ready = Some(ready);
+        app.request(&h.ctx, Leave::Update);
+        assert!(app.update_blocked && app.update_ready.is_some());
+        h.frame(&mut app, vec![]);
+        // Nothing else can be done meanwhile.
+        assert!(app.updating());
+        app.cancel_update();
+        assert!(!app.update_blocked && !folder.exists());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn what_the_helper_reports_is_told_to_the_user() {
+        let dir = std::env::temp_dir().join(format!("angland-report-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let report = |outcome: serde_json::Value| {
+            let file = dir.join("report.json");
+            let text = serde_json::json!({
+                "version": "9.0.0", "outcome": outcome,
+                "log": dir.join("install.log"), "session": null,
+            });
+            std::fs::write(&file, text.to_string()).unwrap();
+            file
+        };
+        let mut app = App::blank();
+        app.after_update(&report(serde_json::json!("Installed")));
+        assert!(app.problem.is_none() && app.status.contains("Updated to Angland 9.0.0"));
+        app.after_update(&report(serde_json::json!("Cancelled")));
+        assert!(
+            app.problem
+                .as_ref()
+                .is_some_and(|p| p.text.contains("not installed"))
+        );
+        app.problem = None;
+        app.after_update(&report(serde_json::json!({"Failed": "error 1603"})));
+        let said = app
+            .problem
+            .as_ref()
+            .map(|p| p.text.clone())
+            .unwrap_or_default();
+        assert!(
+            said.contains("failed") && said.contains("error 1603"),
+            "{said}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

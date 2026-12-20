@@ -123,6 +123,14 @@ quotes; git has those.
   static text in a window with a contents list, the keys last (`SHORTCUTS`), the README's three pictures.
   Keep it in step with the app (CONTRIBUTING and the PR template say so); tests fail if a widget kind,
   palette group or panel is not named in it. Written from the code and not yet read by the owner.
+- **Updates (Help > Check for updates…, native only), ported from Dunbrec:** `angland-app/src/updates.rs`
+  (the window), `updates/download.rs` (HTTPS from this repository's releases only, SHA-256 against
+  `SHA256SUMS.txt`), `updates/install.rs` (a copy of the program in the temp folder waits for the app to close,
+  runs `msiexec /passive`, starts the app with `--after-update <report>`), `app/updating.rs` (`Leave::Update`
+  asks about unsaved work first; the saved file is reopened). Installed vs portable is the installer's
+  `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
+  release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.3.0
+  once 0.4.0 is released. `cargo deny` not run with the new dependencies (`ureq`, `sha2`, `windows-registry`).
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

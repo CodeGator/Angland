@@ -344,6 +344,12 @@ const GUIDE: &[Section] = &[
              saying why. A file from a newer Angland is refused as well, rather than half read.",
             "On Windows the installer makes .frx files open in Angland when you double-click \
              them. A file can also be given to the program on the command line.",
+            "Help > Check for updates… (not in a browser) asks GitHub for the latest release and \
+             shows what is new in it. Nothing is checked until you choose it, and nothing is \
+             downloaded or installed until you click. In an installed copy, Update now downloads \
+             the installer, checks it against the release's checksum, asks about unsaved changes, \
+             closes Angland, installs, and starts it again with your file open. A portable copy \
+             is offered the release's download page instead.",
         ],
         pictures: &[],
     },
