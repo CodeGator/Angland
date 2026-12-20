@@ -156,7 +156,7 @@ quotes; git has those.
 - **Menus (roadmap 4, first part, done):** `Kind::MenuBar` and `Kind::Menu` (title) are layouts in the palette; the items are the
   existing Button (Action, Shortcut), Checkbox and Separator, and a Menu in a Menu is a submenu. The designer draws a Menu open (like a
   collapsing header) and a bar as a plain row, so everything can be pointed at; Preview and generated code use `egui::MenuBar` and
-  `ui.menu_button`. No placement rules (a Menu outside a bar draws as a menu button). `samples/menus.frx` is compiled in parity.
+  `ui.menu_button`. Placement rules (`menu_problem` in `document.rs`, applied on insert and move, not on load): a Menu only in a bar or another Menu, a bar not in either and holding menus and plain widgets only; the palette checks `kind_fits_in`, and clicking Menu adds it to the selected or first bar. `samples/menus.frx` is compiled in parity.
   Tables and rich text are still open (roadmap 4).
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls

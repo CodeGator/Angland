@@ -10,8 +10,15 @@ fn one(kind: Kind, edit: impl FnOnce(&mut Layout)) -> (Document, NodeId) {
     let mut doc = Document::new();
     let node = doc.create(kind);
     let id = node.id;
-    let root = doc.root.id;
-    doc.insert(root, 0, node).unwrap();
+    let mut parent = doc.root.id;
+    if kind == Kind::Menu {
+        // A menu only goes in a menu bar.
+        let bar = doc.create(Kind::MenuBar);
+        let bar_id = bar.id;
+        doc.insert(parent, 0, bar).unwrap();
+        parent = bar_id;
+    }
+    doc.insert(parent, 0, node).unwrap();
     edit(&mut doc.get_mut(id).unwrap().layout);
     (doc, id)
 }

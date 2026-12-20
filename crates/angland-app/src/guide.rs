@@ -283,6 +283,12 @@ const GUIDE: &[Section] = &[
              Shortcut (such as Ctrl+S) works anywhere in the window. A Checkbox is a ticked \
              item, kept in its Binding. A Separator is a line between groups of items. A \
              Menu inside a Menu is a submenu.",
+            "A Menu can only go in a Menu bar or in another Menu, and a Menu bar can't go \
+             inside either; the list of widgets and the canvas won't take a drop that \
+             breaks this. A Menu bar holds menus and plain widgets such as a label or a \
+             button, not other layouts. Clicking Menu in the palette adds it to the menu \
+             bar or menu you have selected, or to the first menu bar if nothing is \
+             selected.",
             "The canvas draws every menu open, so that you can reach what is inside. \
              Preview and your program draw them closed, and open them when they are \
              clicked.",

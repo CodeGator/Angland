@@ -538,8 +538,43 @@ impl App {
             self.add_widget_at(kind, self.top_id(), usize::MAX);
             return;
         }
+        if kind == Kind::Menu {
+            // A menu goes in a menu bar, so it goes in the bar of the selection, or the first.
+            match self.menu_parent() {
+                Some(bar) => self.add_widget_at(kind, bar, usize::MAX),
+                None => self.problem("A menu goes in a menu bar: add a Menu bar first.".into()),
+            }
+            return;
+        }
         let (parent, index) = self.insertion_point();
         self.add_widget_at(kind, parent, index);
+    }
+
+    /// Where a new menu goes: the selected menu bar or menu, or the nearest one around the
+    /// selection, or else the first menu bar of what the canvas shows.
+    fn menu_parent(&self) -> Option<NodeId> {
+        let holds_menus = |id: NodeId| {
+            self.doc.get(id).is_some_and(|n| {
+                matches!(
+                    n.widget,
+                    angland_model::Widget::MenuBar | angland_model::Widget::Menu { .. }
+                )
+            })
+        };
+        let mut at = self.selected;
+        while let Some(id) = at {
+            if holds_menus(id) {
+                return Some(id);
+            }
+            at = self.doc.parent_of(id).map(|(p, _)| p);
+        }
+        let mut first = None;
+        self.top().walk(&mut |n| {
+            if first.is_none() && matches!(n.widget, angland_model::Widget::MenuBar) {
+                first = Some(n.id);
+            }
+        });
+        first
     }
 
     /// Where something added or pasted goes: inside the selected layout, after the selected
@@ -618,7 +653,7 @@ impl App {
         let is_panel = |kind: Kind| kind == Kind::Panel;
         let panel_ok = |is_panel: bool| !is_panel || parent == self.top_id();
         match payload {
-            Payload::New(kind) => panel_ok(is_panel(kind)),
+            Payload::New(kind) => panel_ok(is_panel(kind)) && self.doc.kind_fits_in(kind, parent),
             Payload::Use(c) => self.editing != Some(c),
             Payload::Move(id) => self
                 .moved_with(id)
@@ -1240,6 +1275,40 @@ mod tests {
                 }],
             );
         }
+    }
+
+    #[test]
+    fn a_menu_is_added_to_a_menu_bar_and_refused_without_one() {
+        let mut app = App::blank();
+        app.add_widget(Kind::Menu);
+        assert!(app.problem.is_some(), "no bar to put it in");
+        assert!(app.doc.root.children.is_empty());
+
+        let root = app.doc.root.id;
+        let first = app.doc.create(Kind::MenuBar);
+        let first_id = first.id;
+        app.doc.insert(root, 0, first).unwrap();
+        let second = app.doc.create(Kind::MenuBar);
+        let second_id = second.id;
+        app.doc.insert(root, 1, second).unwrap();
+
+        // Nothing selected: the first bar. A bar selected: that one. A menu selected: a submenu.
+        app.select_only(None);
+        app.add_widget(Kind::Menu);
+        assert_eq!(app.doc.get(first_id).unwrap().children.len(), 1);
+        app.select_only(Some(second_id));
+        app.add_widget(Kind::Menu);
+        assert_eq!(app.doc.get(second_id).unwrap().children.len(), 1);
+        let menu = app.doc.get(second_id).unwrap().children[0].id;
+        app.select_only(Some(menu));
+        app.add_widget(Kind::Menu);
+        assert_eq!(app.doc.get(menu).unwrap().children.len(), 1, "a submenu");
+
+        // The same rules decide where a drag may land.
+        assert!(!app.can_drop(Payload::New(Kind::Menu), root));
+        assert!(app.can_drop(Payload::New(Kind::Menu), first_id));
+        assert!(!app.can_drop(Payload::Move(menu), root));
+        assert!(app.can_drop(Payload::New(Kind::Button), menu));
     }
 
     #[test]

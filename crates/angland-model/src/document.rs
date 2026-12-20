@@ -433,6 +433,9 @@ impl Document {
         if self.depth_of(parent) + node.levels() > MAX_DEPTH {
             return Some("layouts can't be nested that deep");
         }
+        if let Some(why) = menu_problem(self.get(parent).map(|p| &p.widget), node) {
+            return Some(why);
+        }
         if let Some(inside) = self.component_holding(parent) {
             // A component is used many times over, and can't hold what is drawn once, or rows
             // (whose list the component has no way to name), or itself.
@@ -469,6 +472,25 @@ impl Document {
         } else {
             None
         }
+    }
+
+    /// Whether a new widget of `kind` may go inside `parent`, as far as the rules for menus say
+    /// (the other rules are checked when it is put there). For the palette to refuse a drop
+    /// before it is made.
+    #[must_use]
+    pub fn kind_fits_in(&self, kind: Kind, parent: NodeId) -> bool {
+        let probe = Node {
+            id: NodeId(u64::MAX),
+            name: String::new(),
+            widget: Widget::new(kind),
+            layout: Layout::default(),
+            style: Style::default(),
+            visible: Gate::Always,
+            enabled: Gate::Always,
+            tooltip: String::new(),
+            children: Vec::new(),
+        };
+        menu_problem(self.get(parent).map(|p| &p.widget), &probe).is_none()
     }
 
     /// Keeps a picture in the document under a name no other picture has, and returns the name.
@@ -1442,6 +1464,32 @@ impl Document {
     }
 }
 
+/// Why `node` can't go inside a parent whose widget is `parent`, by the rules for menus: a menu
+/// goes only in a menu bar or another menu (and so does nothing else of the kind), a menu bar not
+/// in either, and a menu bar holds menus and plain widgets, not other layouts. Everything inside
+/// `node` is held to the same rules.
+fn menu_problem(parent: Option<&Widget>, node: &Node) -> Option<&'static str> {
+    let in_menus = matches!(parent, Some(Widget::MenuBar | Widget::Menu { .. }));
+    let is_menu = matches!(node.widget, Widget::Menu { .. });
+    let is_bar = matches!(node.widget, Widget::MenuBar);
+    if is_menu && !in_menus {
+        return Some("a menu can only go in a menu bar or in another menu");
+    }
+    if is_bar && in_menus {
+        return Some("a menu bar can't go inside a menu bar or a menu");
+    }
+    if matches!(parent, Some(Widget::MenuBar)) && node.widget.is_container() && !is_menu {
+        return Some("a menu bar holds menus and plain widgets, not other layouts");
+    }
+    let inside = Some(&node.widget);
+    for c in &node.children {
+        if let Some(why) = menu_problem(inside, c) {
+            return Some(why);
+        }
+    }
+    None
+}
+
 /// How many uses inside uses are put in: more is left as it is. (A document read from a file
 /// can't have uses without end; one made some other way might.)
 const MAX_USE_DEPTH: usize = 64;
@@ -1669,7 +1717,13 @@ mod tests {
         for kind in Kind::ALL {
             let node = doc.create(kind);
             let id = node.id;
-            doc.insert(root, usize::MAX, node).unwrap();
+            let mut parent = root;
+            if kind == Kind::Menu {
+                let bar = doc.create(Kind::MenuBar);
+                parent = bar.id;
+                doc.insert(root, usize::MAX, bar).unwrap();
+            }
+            doc.insert(parent, usize::MAX, node).unwrap();
             if kind.is_container() {
                 let inner = doc.create(Kind::Label);
                 doc.insert(id, 0, inner).unwrap();
@@ -2581,5 +2635,67 @@ mod tests {
         assert_eq!(doc.get(use_id).unwrap().name, "Title");
         let second = doc.create_use(c).unwrap();
         assert_eq!(second.name, "Title 2");
+    }
+
+    #[test]
+    fn a_menu_goes_only_in_a_menu_bar_or_a_menu_and_a_bar_holds_no_layouts() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let make = |doc: &mut Document, kind| {
+            let n = doc.create(kind);
+            (n.id, n)
+        };
+        let (bar, n) = make(&mut doc, Kind::MenuBar);
+        doc.insert(root, 0, n).unwrap();
+        let (menu, n) = make(&mut doc, Kind::Menu);
+        doc.insert(bar, 0, n).unwrap();
+        let (sub, n) = make(&mut doc, Kind::Menu);
+        doc.insert(menu, 0, n).unwrap();
+        let (item, n) = make(&mut doc, Kind::Button);
+        doc.insert(sub, 0, n).unwrap();
+        // A button, and a layout with a button in it, go in a menu; a layout does not go in a bar.
+        let (column, n) = make(&mut doc, Kind::Vertical);
+        doc.insert(menu, 1, n).unwrap();
+        let (_, n) = make(&mut doc, Kind::Label);
+        doc.insert(bar, 1, n).unwrap();
+        let (_, n) = make(&mut doc, Kind::Horizontal);
+        assert!(doc.insert(bar, 2, n).is_err(), "a layout in a bar");
+
+        // A menu is not for the top layout, or a layout inside a menu.
+        let (_, n) = make(&mut doc, Kind::Menu);
+        let err = doc.insert(root, 1, n).unwrap_err().to_string();
+        assert!(err.contains("menu bar"), "{err}");
+        let (_, n) = make(&mut doc, Kind::Menu);
+        assert!(doc.insert(column, 0, n).is_err());
+        // A bar is not for a bar or a menu.
+        let (_, n) = make(&mut doc, Kind::MenuBar);
+        assert!(doc.insert(bar, 0, n).is_err());
+        let (_, n) = make(&mut doc, Kind::MenuBar);
+        assert!(doc.insert(menu, 0, n).is_err());
+        // The same goes for what is inside what is put in: a layout holding a menu.
+        let (holder, mut n) = make(&mut doc, Kind::Vertical);
+        let (_, inner) = make(&mut doc, Kind::Menu);
+        n.children.push(inner);
+        assert!(doc.insert(root, 1, n).is_err(), "{holder:?}");
+        // Moving follows the rules too.
+        assert!(doc.can_move(sub, bar), "a submenu can become a menu");
+        assert!(!doc.can_move(sub, root));
+        assert!(!doc.can_move(menu, column));
+        assert!(doc.can_move(item, menu));
+    }
+
+    #[test]
+    fn the_palette_can_ask_whether_a_kind_fits_before_it_is_made() {
+        let mut doc = Document::new();
+        let root = doc.root.id;
+        let bar = doc.create(Kind::MenuBar);
+        let bar_id = bar.id;
+        doc.insert(root, 0, bar).unwrap();
+        assert!(!doc.kind_fits_in(Kind::Menu, root));
+        assert!(doc.kind_fits_in(Kind::Menu, bar_id));
+        assert!(doc.kind_fits_in(Kind::MenuBar, root));
+        assert!(!doc.kind_fits_in(Kind::MenuBar, bar_id));
+        assert!(doc.kind_fits_in(Kind::Button, bar_id));
+        assert!(!doc.kind_fits_in(Kind::Grid, bar_id));
     }
 }

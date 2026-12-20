@@ -355,7 +355,14 @@ mod tests {
                 *open = true;
             }
             let id = node.id;
-            doc.insert(root, usize::MAX, node).unwrap();
+            let mut parent = root;
+            if kind == Kind::Menu {
+                // A menu only goes in a menu bar.
+                let bar = doc.create(Kind::MenuBar);
+                parent = bar.id;
+                doc.insert(root, usize::MAX, bar).unwrap();
+            }
+            doc.insert(parent, usize::MAX, node).unwrap();
             if kind.is_container() {
                 let inner = doc.create(Kind::Button);
                 leaves.push(inner.id);

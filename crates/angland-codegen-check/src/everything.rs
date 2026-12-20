@@ -268,7 +268,8 @@ pub fn hostile() -> angland_model::Document {
     // designer and generated code are meant to differ for them; their names are checked elsewhere.
     let kinds = Kind::ALL
         .into_iter()
-        .filter(|k| !matches!(k, Kind::Repeat | Kind::Custom));
+        // A menu only goes in a menu bar, so it is put in the one made below.
+        .filter(|k| !matches!(k, Kind::Repeat | Kind::Custom | Kind::Menu));
     for (at, kind) in kinds.enumerate() {
         let mut node = doc.create(kind);
         node.name = next();
@@ -296,6 +297,20 @@ pub fn hostile() -> angland_model::Document {
                 }
                 doc.insert(id, i, child).unwrap();
             }
+        }
+        if kind == Kind::MenuBar {
+            let mut menu = doc.create(Kind::Menu);
+            menu.name = next();
+            for prop in menu.widget.props_mut() {
+                if let Prop::Text { value, .. } = prop {
+                    *value = next();
+                }
+            }
+            let menu_id = menu.id;
+            doc.insert(id, 0, menu).unwrap();
+            let mut item = doc.create(Kind::Button);
+            item.name = next();
+            doc.insert(menu_id, 0, item).unwrap();
         }
     }
     doc
