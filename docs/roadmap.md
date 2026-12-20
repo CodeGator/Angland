@@ -89,23 +89,12 @@ a small addition to the same history.
 *Missing:* generated code calls the user's translate function on every text, but there is no way to
 get the list of texts out. Exporting the keys (a `.po` or JSON file) would complete the loop.
 
-## 16. A Problems pane
+## 16. Problems pane: later steps
 
-*Missing:* an error is shown in the status bar until the next one replaces it (`App::problem` keeps
-only the last, and clears it after a few seconds), so when two things go wrong the first is lost.
-The design checks (item 9) have a mark, a count and a tooltip, but no list to work through.
-
-*Planned (owner's choices, December 2026):* a **Problems** pane, one of the dock panes (so it can be
-moved, split, closed and is remembered, and is in the View menu), at the bottom by default. Two tabs:
-**Errors** (the history of what failed, newest first, about 50; Clear and Copy) and **Checks** (the
-current list for the design). It is closed when the program first starts, and opens by itself (and
-comes forward) when an error happens. Double-clicking a row selects the widget it is about, so the
-canvas, the widget list and the inspector follow; for a check inside a component it selects the use,
-with Edit component to go in. `App::problem` gains an optional widget id, filled in where there is
-one (a failed move, add or paste). The status bar keeps the newest error, and its count brings the
-pane forward, replacing the separate count of checks. A saved layout without the pane must still load.
-Not included: taking you to the *property* a check is about; that needs each warning to name a
-property and the inspector to scroll to it and mark it, a later step.
+Done: the pane (errors and checks, double-click to go to the widget). Not done: going to the
+*property* a check is about, which needs each warning to name a property and the inspector to scroll
+to it and mark it. Only a few errors know their widget (a failed add or move); the others, such as a
+refused paste, still have no target.
 
 ## 17. A welcome tour
 

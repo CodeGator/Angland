@@ -27,10 +27,12 @@ pub(crate) enum Pane {
     Preview,
     /// The design as Rust code.
     Code,
+    /// What went wrong, and what the checks say about the design.
+    Problems,
 }
 
 impl Pane {
-    pub(crate) const ALL: [Pane; 7] = [
+    pub(crate) const ALL: [Pane; 8] = [
         Pane::Palette,
         Pane::Widgets,
         Pane::Properties,
@@ -38,6 +40,7 @@ impl Pane {
         Pane::Design,
         Pane::Preview,
         Pane::Code,
+        Pane::Problems,
     ];
 
     pub(crate) fn title(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Pane {
             Pane::Design => "Design",
             Pane::Preview => "Preview",
             Pane::Code => "Code",
+            Pane::Problems => "Problems",
         }
     }
 }
@@ -118,6 +122,7 @@ impl TabViewer for Viewer<'_> {
             Pane::Design => return app.canvas_ui(ui),
             Pane::Preview => return app.preview_ui(ui),
             Pane::Code => return app.code_ui(ui),
+            Pane::Problems => return app.problems_ui(ui),
             _ => {}
         }
         egui::Frame::new()
@@ -135,7 +140,7 @@ impl TabViewer for Viewer<'_> {
                         .auto_shrink([false, false])
                         .show(ui, |ui| app.theme_ui(ui));
                 }
-                Pane::Design | Pane::Preview | Pane::Code => {}
+                Pane::Design | Pane::Preview | Pane::Code | Pane::Problems => {}
             });
     }
 }
@@ -160,12 +165,34 @@ impl App {
     }
 }
 
-/// Shows or hides a pane: closes it if it is open, otherwise puts it in the group that has focus.
+/// The share of the height the rest takes when the Problems pane is opened under it.
+const REST_SHARE: f32 = 0.76;
+
+/// Opens the Problems pane along the bottom if it is closed, and brings it to the front of its
+/// group if it is behind another tab.
+pub(crate) fn show_problems(dock: &mut DockState<Pane>) {
+    match dock.find_tab(&Pane::Problems) {
+        Some(at) => {
+            let _ = dock.set_active_tab(at);
+        }
+        None => {
+            dock.main_surface_mut().split_below(
+                NodeIndex::root(),
+                REST_SHARE,
+                vec![Pane::Problems],
+            );
+        }
+    }
+}
+
+/// Shows or hides a pane: closes it if it is open, otherwise puts it in the group that has focus
+/// (the Problems pane goes along the bottom).
 pub(crate) fn toggle(dock: &mut DockState<Pane>, pane: Pane) {
     match dock.find_tab(&pane) {
         Some(at) => {
             dock.remove_tab(at);
         }
+        None if pane == Pane::Problems => show_problems(dock),
         None => dock.push_to_focused_leaf(pane),
     }
 }
@@ -182,7 +209,14 @@ mod tests {
     fn the_starting_layout_has_every_pane_once() {
         let dock = default_layout();
         assert!(is_valid(&dock));
-        assert!(Pane::ALL.iter().all(|p| count(&dock, *p) == 1));
+        // Problems starts closed: it opens when something goes wrong.
+        assert!(
+            Pane::ALL
+                .iter()
+                .filter(|p| **p != Pane::Problems)
+                .all(|p| count(&dock, *p) == 1)
+        );
+        assert_eq!(count(&dock, Pane::Problems), 0);
     }
 
     #[test]
@@ -211,11 +245,28 @@ mod tests {
     fn a_pane_can_be_closed_and_brought_back() {
         let mut dock = default_layout();
         for pane in Pane::ALL {
+            let before = count(&dock, pane);
             toggle(&mut dock, pane);
-            assert_eq!(count(&dock, pane), 0, "{pane:?} closed");
+            assert_eq!(count(&dock, pane), 1 - before, "{pane:?} toggled");
             toggle(&mut dock, pane);
-            assert_eq!(count(&dock, pane), 1, "{pane:?} back");
+            assert_eq!(count(&dock, pane), before, "{pane:?} back");
         }
+    }
+
+    #[test]
+    fn the_problems_pane_opens_along_the_bottom_once_and_is_then_only_brought_forward() {
+        let mut dock = default_layout();
+        show_problems(&mut dock);
+        assert!(is_valid(&dock));
+        assert_eq!(count(&dock, Pane::Problems), 1);
+        let first = dock.find_tab(&Pane::Problems).expect("there").node;
+        show_problems(&mut dock);
+        assert_eq!(count(&dock, Pane::Problems), 1, "not opened twice");
+        assert_eq!(dock.find_tab(&Pane::Problems).expect("there").node, first);
+        // An arrangement saved with it open reads back.
+        let text = ron::to_string(&dock).expect("written");
+        let back: DockState<Pane> = ron::from_str(&text).expect("read");
+        assert!(is_valid(&back) && count(&back, Pane::Problems) == 1);
     }
 
     #[test]

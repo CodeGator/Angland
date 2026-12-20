@@ -347,8 +347,8 @@ const GUIDE: &[Section] = &[
             "• Select the widget and the Inspector starts with the words, in colour. Select \
              nothing and it shows what is wrong with the design as a whole, such as a root \
              type that is not a path to a type.",
-            "• The status bar counts them all; hover the count to read them. Fix a problem \
-             and its mark goes at once.",
+            "• The status bar counts them all; hover the count to read them, or click it to \
+             open the Problems pane. Fix a problem and its mark goes at once.",
             "• Something wrong inside a component is shown on each use of it, starting In \
              this component. Edit the component (see Components) and the mark is on the \
              widget itself.",
@@ -356,6 +356,18 @@ const GUIDE: &[Section] = &[
              what the code will leave out or change, such as a binding that is not a path \
              of fields, a shortcut that is also another button's, or a condition that tests \
              nothing.",
+            "## The Problems pane",
+            "The Problems pane lists everything in one place. It starts closed, and opens \
+             along the bottom, in front, when something goes wrong; View > Problems opens \
+             or closes it, and like any panel it can be moved, split or tabbed.",
+            "• Errors: what failed, newest first, such as a paste that was refused or a \
+             file that could not be read. The status bar shows only the latest and clears \
+             it after a while; the pane keeps the last 50. Clear empties the list, and Copy \
+             puts it on the clipboard.",
+            "• Checks: the list for the design as it is now, in the order of the widgets.",
+            "Double-click a row that is about a widget to select it on the canvas and in \
+             the lists. If the widget is inside a component, the component is opened for \
+             you; right-click a check about a use for Edit component.",
         ],
         pictures: &[],
     },

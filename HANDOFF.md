@@ -145,6 +145,9 @@ quotes; git has those.
   (`angland-app/src/findings.rs`) reruns `generate` when the document changes (while a component is edited, on a copy with its
   tree as the root) and shows each warning as a badge on the canvas, a mark in the widget list, text in the inspector and a
   count in the status bar. A warning about a widget inside a use is shown on the use (`Document::use_owners`).
+- **Problems pane (roadmap 16, done):** `Pane::Problems` (`problems_ui.rs`, `dock.rs`). `App::problem` also logs (50, newest first,
+  repeats counted) and sets `reveal_problems`, which `show` turns into `dock::show_problems` (splits along the bottom if the pane
+  is closed). It starts closed. `problem_with(text, node)` adds a target; `go_to(id)` selects a widget, entering its component.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.

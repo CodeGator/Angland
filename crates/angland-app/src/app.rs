@@ -107,6 +107,12 @@ pub struct App {
     pub(crate) naming: Option<String>,
     /// What the checks say about the design.
     pub(crate) findings: crate::findings::Findings,
+    /// The errors that were reported, newest first.
+    pub(crate) log: Vec<crate::problems_ui::Logged>,
+    /// Which list the Problems pane shows.
+    pub(crate) problems_tab: crate::problems_ui::ProblemsTab,
+    /// Bring the Problems pane forward, on this list, at the next frame.
+    pub(crate) reveal_problems: Option<crate::problems_ui::ProblemsTab>,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts (in the browser; see `splash::run`).
@@ -186,6 +192,9 @@ impl App {
             draft: None,
             naming: None,
             findings: crate::findings::Findings::default(),
+            log: Vec::new(),
+            problems_tab: crate::problems_ui::ProblemsTab::default(),
+            reveal_problems: None,
             dock: crate::dock::default_layout(),
             #[cfg(target_arch = "wasm32")]
             splash: crate::splash::Splash::new(),
@@ -220,6 +229,7 @@ impl App {
     /// the user dismisses it or it has been up a while.
     pub(crate) fn problem(&mut self, text: String) {
         self.status.clone_from(&text);
+        self.log_problem(&text, None);
         self.problem = Some(Problem { text, since: None });
     }
 
@@ -575,7 +585,7 @@ impl App {
                 self.select_only(Some(id));
                 self.status = format!("Added {name} to {place}.");
             }
-            Err(e) => self.problem(format!("Could not add {name}: {e}")),
+            Err(e) => self.problem_with(format!("Could not add {name}: {e}"), parent),
         }
     }
 
@@ -627,7 +637,7 @@ impl App {
                             self.status = format!("Moved {name} to {place}.");
                         }
                     }
-                    Err(e) => self.problem(format!("Could not move it: {e}")),
+                    Err(e) => self.problem_with(format!("Could not move it: {e}"), id),
                 }
             }
         }
@@ -1021,6 +1031,10 @@ impl App {
         self.shortcuts(&ctx);
         self.check_editing();
         self.refresh_findings();
+        if let Some(tab) = self.reveal_problems.take() {
+            self.problems_tab = tab;
+            crate::dock::show_problems(&mut self.dock);
+        }
         self.leave_prompt(&ctx);
         self.make_component_window(&ctx);
         self.about_window(&ctx);
@@ -1064,18 +1078,22 @@ impl App {
                         let mut all = self.findings.general.clone();
                         all.extend(self.findings.by_node.values().flatten().cloned());
                         ui.separator();
-                        ui.colored_label(
-                            ui.visuals().warn_fg_color,
-                            format!(
+                        let label = egui::Label::new(
+                            egui::RichText::new(format!(
                                 "{} {count} {}",
                                 egui_phosphor::regular::WARNING,
                                 if count == 1 { "check" } else { "checks" }
-                            ),
+                            ))
+                            .color(ui.visuals().warn_fg_color),
                         )
-                        .on_hover_text(all.join(
-                            "
-",
-                        ));
+                        .sense(egui::Sense::click());
+                        if ui
+                            .add(label)
+                            .on_hover_text(format!("{}\nClick to open the list", all.join("\n")))
+                            .clicked()
+                        {
+                            self.reveal_problems = Some(crate::problems_ui::ProblemsTab::Checks);
+                        }
                     }
                 });
             });
