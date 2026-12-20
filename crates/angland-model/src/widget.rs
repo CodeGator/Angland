@@ -41,6 +41,8 @@ impl Category {
 pub enum Kind {
     /// A line of text.
     Label,
+    /// Text in runs, each with its own marks, colour and size.
+    RichLabel,
     /// A push button.
     Button,
     /// A one-line or multi-line text box.
@@ -107,7 +109,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the palette shows them.
-    pub const ALL: [Kind; 29] = [
+    pub const ALL: [Kind; 30] = [
         Kind::Vertical,
         Kind::Horizontal,
         Kind::Grid,
@@ -122,6 +124,7 @@ impl Kind {
         Kind::MenuBar,
         Kind::Menu,
         Kind::Label,
+        Kind::RichLabel,
         Kind::Button,
         Kind::TextEdit,
         Kind::Checkbox,
@@ -144,6 +147,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Label => "Label",
+            Kind::RichLabel => "Rich label",
             Kind::Button => "Button",
             Kind::TextEdit => "Text edit",
             Kind::Checkbox => "Check box",
@@ -193,9 +197,12 @@ impl Kind {
             | Kind::Panel
             | Kind::MenuBar
             | Kind::Menu => Category::Layouts,
-            Kind::Label | Kind::Button | Kind::TextEdit | Kind::Checkbox | Kind::Hyperlink => {
-                Category::Basic
-            }
+            Kind::Label
+            | Kind::RichLabel
+            | Kind::Button
+            | Kind::TextEdit
+            | Kind::Checkbox
+            | Kind::Hyperlink => Category::Basic,
             Kind::Slider
             | Kind::DragValue
             | Kind::ColorPicker
@@ -332,6 +339,50 @@ impl TextLook {
     }
 }
 
+/// One run of a rich label: some text, and how it is marked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// The text. It is translated, as a label's is.
+    pub text: String,
+    /// Bold (the theme's stronger colour), italic, underline and strikethrough.
+    #[serde(default, skip_serializing_if = "TextLook::is_default")]
+    pub look: TextLook,
+    /// Set in the monospace font.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub monospace: bool,
+    /// Its colour. `None`: the text colour it would have anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<crate::theme::Rgb>,
+    /// Its size in points. `None`: the size it would have anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+}
+
+impl Run {
+    /// The smallest and largest size a run may have.
+    pub const SIZES: (f32, f32) = (6.0, 96.0);
+
+    /// The most runs a rich label keeps; a file with more is cut to this.
+    pub const MAX: usize = 64;
+
+    /// Brings the size into its limits, and drops one that is not a number.
+    pub(crate) fn clamp(&mut self) {
+        self.size = self
+            .size
+            .filter(|s| s.is_finite())
+            .map(|s| s.clamp(Self::SIZES.0, Self::SIZES.1));
+    }
+
+    /// A run of plain `text`.
+    #[must_use]
+    pub fn plain(text: &str) -> Self {
+        Run {
+            text: text.into(),
+            ..Run::default()
+        }
+    }
+}
+
 /// Which of the theme's kinds of text a label is set in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextRole {
@@ -426,6 +477,11 @@ pub enum Widget {
         /// How the text is marked.
         #[serde(default, skip_serializing_if = "TextLook::is_default")]
         look: TextLook,
+    },
+    /// Text in runs.
+    RichLabel {
+        /// The runs, in order, each drawn after the one before.
+        runs: Vec<Run>,
     },
     /// A push button.
     Button {
@@ -760,6 +816,13 @@ pub enum Prop<'a> {
         /// The value.
         value: &'a mut Vec<String>,
     },
+    /// The runs of a rich label, each with its own text and marks.
+    Runs {
+        /// What the property is called.
+        label: &'static str,
+        /// The value.
+        value: &'a mut Vec<Run>,
+    },
 }
 
 /// The widest range the number properties of sliders and the like are allowed.
@@ -812,6 +875,20 @@ impl Widget {
                 text: "Label".into(),
                 role: TextRole::Body,
                 look: TextLook::default(),
+            },
+            Kind::RichLabel => Widget::RichLabel {
+                runs: vec![
+                    Run::plain("Some "),
+                    Run {
+                        text: "rich".into(),
+                        look: TextLook {
+                            strong: true,
+                            ..TextLook::default()
+                        },
+                        ..Run::default()
+                    },
+                    Run::plain(" text"),
+                ],
             },
             Kind::Button => Widget::Button {
                 text: "Button".into(),
@@ -932,6 +1009,7 @@ impl Widget {
     pub fn kind(&self) -> Kind {
         match self {
             Widget::Label { .. } => Kind::Label,
+            Widget::RichLabel { .. } => Kind::RichLabel,
             Widget::Button { .. } => Kind::Button,
             Widget::TextEdit { .. } => Kind::TextEdit,
             Widget::Checkbox { .. } => Kind::Checkbox,
@@ -1047,6 +1125,7 @@ impl Widget {
             | Widget::Checkbox { text, .. }
             | Widget::Hyperlink { text, .. } => f(text),
             Widget::TextEdit { hint, .. } => f(hint),
+            Widget::RichLabel { runs } => runs.iter_mut().for_each(|r| f(&mut r.text)),
             Widget::Collapsing { title, .. }
             | Widget::Window { title, .. }
             | Widget::Menu { title } => f(title),
@@ -1093,6 +1172,10 @@ impl Widget {
                 flag("Underline", &mut look.underline),
                 flag("Strikethrough", &mut look.strikethrough),
             ],
+            Widget::RichLabel { runs } => vec![Prop::Runs {
+                label: "Runs",
+                value: runs,
+            }],
             Widget::Button {
                 text: t,
                 action,
@@ -1323,6 +1406,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_rich_label_keeps_its_runs_through_a_file_and_leaves_out_what_is_plain() {
+        let mut doc = crate::Document::new();
+        let root = doc.root.id;
+        let mut node = doc.create(Kind::RichLabel);
+        node.widget = Widget::RichLabel {
+            runs: vec![
+                Run::plain("Hello "),
+                Run {
+                    text: "world".into(),
+                    look: TextLook {
+                        italic: true,
+                        ..TextLook::default()
+                    },
+                    monospace: true,
+                    color: Some(crate::theme::Rgb::new(200, 0, 0)),
+                    size: Some(20.0),
+                },
+            ],
+        };
+        doc.insert(root, 0, node).unwrap();
+        let text = doc.to_ron().unwrap();
+        assert_eq!(
+            text.matches("look:").count(),
+            1,
+            "a plain run has no marks written"
+        );
+        let back = crate::Document::from_ron(&text).unwrap();
+        assert_eq!(back.root.children[0].widget, doc.root.children[0].widget);
+    }
+
+    #[test]
+    fn runs_are_cut_and_sizes_brought_into_range_when_a_file_is_read() {
+        let mut doc = crate::Document::new();
+        let root = doc.root.id;
+        let mut node = doc.create(Kind::RichLabel);
+        node.widget = Widget::RichLabel {
+            runs: (0..Run::MAX + 10)
+                .map(|i| Run {
+                    size: Some(if i == 0 { 1.0e9 } else { f32::NAN }),
+                    ..Run::plain("x")
+                })
+                .collect(),
+        };
+        doc.insert(root, 0, node).unwrap();
+        let back = crate::Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        let Widget::RichLabel { runs } = &back.root.children[0].widget else {
+            panic!("a rich label")
+        };
+        assert_eq!(runs.len(), Run::MAX);
+        assert_eq!(runs[0].size, Some(Run::SIZES.1));
+        assert_eq!(runs[1].size, None);
+    }
+
+    #[test]
+    fn a_rich_labels_texts_are_the_ones_translated_and_substituted() {
+        let mut w = Widget::new(Kind::RichLabel);
+        let mut seen = Vec::new();
+        w.for_each_text_mut(&mut |t| seen.push(t.clone()));
+        assert_eq!(seen, ["Some ", "rich", " text"]);
+    }
+
+    #[test]
     fn every_kind_builds_the_widget_of_its_own_kind() {
         for kind in Kind::ALL {
             assert_eq!(Widget::new(kind).kind(), kind);
@@ -1335,7 +1480,7 @@ mod tests {
             assert_eq!(Kind::ALL.iter().filter(|k| **k == kind).count(), 1);
         }
         // ALL is how the palette lists them: nothing may be missing.
-        assert_eq!(Kind::ALL.len(), 29);
+        assert_eq!(Kind::ALL.len(), 30);
     }
 
     #[test]

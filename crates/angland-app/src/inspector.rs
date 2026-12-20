@@ -183,6 +183,10 @@ impl App {
                                     }
                                 });
                         }
+                        Prop::Runs { label, value } => {
+                            ui.label(label);
+                            runs_ui(ui, id.0, value);
+                        }
                         Prop::Lines { label, value } => {
                             ui.label(label).on_hover_text("One item to a line");
                             let mut text = value.join("\n");
@@ -672,6 +676,121 @@ fn first_test(kind: ValueKind) -> Test {
         .into_iter()
         .find(|t| t.applies_to(kind))
         .unwrap_or_default()
+}
+
+// Edits the runs of a rich label: the text of each, how it is marked, its colour and size, and
+/// the order they come in.
+fn runs_ui(ui: &mut Ui, id: u64, runs: &mut Vec<angland_model::Run>) {
+    use angland_model::{Rgb, Run};
+    ui.vertical(|ui| {
+        let (mut up, mut down, mut remove) = (None, None, None);
+        let count = runs.len();
+        for (i, run) in runs.iter_mut().enumerate() {
+            ui.push_id((id, i), |ui| {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.add(
+                        egui::TextEdit::singleline(&mut run.text)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Text"),
+                    );
+                    ui.horizontal(|ui| {
+                        let marks = [
+                            ("B", "Bold", &mut run.look.strong),
+                            ("I", "Italic", &mut run.look.italic),
+                            ("U", "Underline", &mut run.look.underline),
+                            ("S", "Strikethrough", &mut run.look.strikethrough),
+                            ("M", "Monospace", &mut run.monospace),
+                        ];
+                        for (name, tip, on) in marks {
+                            if ui.selectable_label(*on, name).on_hover_text(tip).clicked() {
+                                *on = !*on;
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let mut own = run.color.is_some();
+                        if ui
+                            .checkbox(&mut own, "")
+                            .on_hover_text("Off: the colour the text has anyway")
+                            .changed()
+                        {
+                            run.color = own.then_some(Rgb::new(200, 60, 60));
+                        }
+                        match &mut run.color {
+                            Some(c) => {
+                                egui::color_picker::color_edit_button_srgb(ui, &mut c.0);
+                            }
+                            None => {
+                                ui.weak("colour");
+                            }
+                        }
+                        let mut own = run.size.is_some();
+                        if ui
+                            .checkbox(&mut own, "")
+                            .on_hover_text("Off: the size the text has anyway")
+                            .changed()
+                        {
+                            run.size = own.then_some(14.0);
+                        }
+                        match &mut run.size {
+                            Some(s) => {
+                                ui.add(DragValue::new(s).range(Run::SIZES.0..=Run::SIZES.1));
+                            }
+                            None => {
+                                ui.weak("size");
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                i > 0,
+                                egui::Button::new(egui_phosphor::regular::ARROW_UP).small(),
+                            )
+                            .on_hover_text("Move earlier")
+                            .clicked()
+                        {
+                            up = Some(i);
+                        }
+                        if ui
+                            .add_enabled(
+                                i + 1 < count,
+                                egui::Button::new(egui_phosphor::regular::ARROW_DOWN).small(),
+                            )
+                            .on_hover_text("Move later")
+                            .clicked()
+                        {
+                            down = Some(i);
+                        }
+                        if ui
+                            .add_enabled(
+                                count > 1,
+                                egui::Button::new(egui_phosphor::regular::X).small(),
+                            )
+                            .on_hover_text("Remove this run")
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                    });
+                })
+            });
+        }
+        if let Some(i) = up {
+            runs.swap(i, i - 1);
+        } else if let Some(i) = down {
+            runs.swap(i, i + 1);
+        } else if let Some(i) = remove {
+            runs.remove(i);
+        }
+        if ui
+            .add_enabled(runs.len() < Run::MAX, egui::Button::new("Add a run"))
+            .clicked()
+        {
+            runs.push(Run::plain("text"));
+        }
+    });
 }
 
 #[cfg(test)]

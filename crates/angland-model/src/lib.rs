@@ -36,4 +36,6 @@ pub use theme::{
     BUNDLED_FONTS, Base, DEFAULT_FONT, EmbeddedFont, MAX_FONT_BYTES, Rgb, TextSizes, Theme,
     bundled_font_files,
 };
-pub use widget::{Category, Flow, Kind, NumberType, PanelSide, Prop, TextLook, TextRole, Widget};
+pub use widget::{
+    Category, Flow, Kind, NumberType, PanelSide, Prop, Run, TextLook, TextRole, Widget,
+};

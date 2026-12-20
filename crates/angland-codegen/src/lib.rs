@@ -950,6 +950,7 @@ mod tests {
         let root = doc.root.id;
         for (at, kind) in [
             Kind::Label,
+            Kind::RichLabel,
             Kind::Button,
             Kind::Checkbox,
             Kind::TextEdit,
@@ -970,6 +971,7 @@ mod tests {
         let g = generate(&doc, FONTS);
         assert!(g.warnings.is_empty(), "{:?}", g.warnings);
         for want in [
+            "egui::RichText::new(crate::i18n::tr(\"rich\")).strong()",
             "ui.button(crate::i18n::tr(\"Button\"))",
             "RichText::new(crate::i18n::tr(\"Label\"))",
             "tooltip(ui, ",

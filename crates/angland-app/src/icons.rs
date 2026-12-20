@@ -19,6 +19,7 @@ pub(crate) fn of(kind: Kind) -> &'static str {
         Kind::Panel => icon::SIDEBAR_SIMPLE,
         Kind::Modal => icon::CHAT_CENTERED_TEXT,
         Kind::Label => icon::TEXT_AA,
+        Kind::RichLabel => icon::TEXT_B,
         Kind::Button => icon::CURSOR_CLICK,
         Kind::TextEdit => icon::TEXTBOX,
         Kind::Checkbox => icon::CHECK_SQUARE,

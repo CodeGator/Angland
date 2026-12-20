@@ -152,6 +152,11 @@ const GUIDE: &[Section] = &[
         text: &[
             "• Label: A line of text. Its Style can be strong, italic, underlined or struck \
              through.",
+            "• Rich label: Text in runs, one after another, that wrap like a line of text. Each \
+             run has its own text, marks (B bold, I italic, U underline, S strikethrough, M \
+             monospace), and, if you tick them, its own colour and size. Use the arrows to \
+             reorder runs, and Add a run for more. Every run's text is translated like a \
+             label's. samples/rich-text.frx shows one.",
             "• Button: Raises an Action when clicked, and can have a Shortcut such as Ctrl+S.",
             "• Text edit: A box for typing, one line or, with Multiline, several. It has a Hint \
              shown while it is empty.",

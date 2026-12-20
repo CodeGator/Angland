@@ -157,7 +157,8 @@ quotes; git has those.
   existing Button (Action, Shortcut), Checkbox and Separator, and a Menu in a Menu is a submenu. The designer draws a Menu open (like a
   collapsing header) and a bar as a plain row, so everything can be pointed at; Preview and generated code use `egui::MenuBar` and
   `ui.menu_button`. Placement rules (`menu_problem` in `document.rs`, applied on insert and move, not on load): a Menu only in a bar or another Menu, a bar not in either and holding menus and plain widgets only; the palette checks `kind_fits_in`, and clicking Menu adds it to the selected or first bar. `samples/menus.frx` is compiled in parity.
-  Tables and rich text are still open (roadmap 4).
+  Tables are still open (roadmap 4).
+- **Rich text (roadmap 4, second part, done):** `Kind::RichLabel` (Basic) holds `runs: Vec<Run>`; a `Run` is text, `TextLook` marks, `monospace`, optional `color` and `size`. A plain Label is unchanged. Runs are limited (`Run::MAX`, sizes `Run::SIZES`) when a file is read; each run text goes through `for_each_text_mut` (so translation and component parameters work). The runtime and generated code both draw `horizontal_wrapped` with zero item spacing and one `RichText` label per run; the inspector edits runs with `runs_ui` (`Prop::Runs`). `samples/rich-text.frx` is compiled in parity. Not done: links in runs, a bound run, a per-run role.
 - **Sample program:** `examples/custom-form` is a small eframe program with a form from
   `ui/form.frx` (generated into `src/ui.rs` by `build.rs` through `angland-build`) and two controls
   of its own in `src/controls.rs`, placed as Custom widgets. Run `cargo run -p custom-form`.
@@ -199,7 +200,7 @@ quotes; git has those.
   (would need a `beforeunload` handler). Not yet seen by the owner.
 - `docs/roadmap.md` lists what to build next, in order (1, 2, 4 and 6 are done except as noted above;
   3 and 5 are partly done, 7 and 8 not started).
-- More widgets: tables, menus.
+- More widgets: tables.
 - **Installer (not yet run in CI):** `installer/angland.wxs` + `tools/build-installer.ps1` make
   `Angland-<v>-x64.msi` (WiX 5; per-machine, Start-menu shortcut, `.frx` opens in Angland through
   `angland.exe "%1"`, `angland-cli.exe` beside it); the release workflow adds it to the draft and the

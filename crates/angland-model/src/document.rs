@@ -222,6 +222,12 @@ impl Node {
         if let Widget::Repeat { rows, .. } = &mut self.widget {
             *rows = (*rows).clamp(1, Widget::MAX_ROWS);
         }
+        if let Widget::RichLabel { runs } = &mut self.widget {
+            runs.truncate(crate::Run::MAX);
+            for run in runs {
+                run.clamp();
+            }
+        }
         for c in &mut self.children {
             c.clamp_layouts();
         }

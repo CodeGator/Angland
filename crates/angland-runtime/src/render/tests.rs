@@ -1318,3 +1318,21 @@ fn the_designer_draws_a_menu_open_and_a_running_program_draws_it_closed() {
     // Open, the designer's menu is taller than the bare title.
     assert!(rect(&design, menu).height() > rect(&running, menu).height());
 }
+
+#[test]
+fn a_rich_label_is_wider_with_more_text_and_taller_with_a_bigger_run() {
+    use angland_model::{Run, Widget};
+    let size_with = |runs: Vec<Run>| {
+        let (mut doc, id) = one(Kind::RichLabel, |_| {});
+        doc.get_mut(id).unwrap().widget = Widget::RichLabel { runs };
+        rect(&draw(&doc, Options::default()), id).size()
+    };
+    let short = size_with(vec![Run::plain("Hi")]);
+    let long = size_with(vec![Run::plain("Hi"), Run::plain(" and a good deal more")]);
+    assert!(long.x > short.x + 40.0, "{short:?} {long:?}");
+    let big = size_with(vec![Run {
+        size: Some(40.0),
+        ..Run::plain("Hi")
+    }]);
+    assert!(big.y > short.y + 10.0, "{short:?} {big:?}");
+}

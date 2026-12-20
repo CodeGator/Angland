@@ -452,6 +452,41 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
                 plan.text(text)
             ));
         }
+        Widget::RichLabel { runs } => {
+            out.open("ui.horizontal_wrapped(|ui| {");
+            out.line("ui.spacing_mut().item_spacing.x = 0.0;");
+            for run in runs {
+                let mut marks = String::new();
+                if run.monospace {
+                    marks.push_str(".monospace()");
+                }
+                if run.look.strong {
+                    marks.push_str(".strong()");
+                }
+                if run.look.italic {
+                    marks.push_str(".italics()");
+                }
+                if run.look.underline {
+                    marks.push_str(".underline()");
+                }
+                if run.look.strikethrough {
+                    marks.push_str(".strikethrough()");
+                }
+                if let Some(angland_model::Rgb([r, g, b])) = run.color {
+                    marks.push_str(&format!(".color(egui::Color32::from_rgb({r}, {g}, {b}))"));
+                }
+                if let Some(size) = run.size {
+                    marks.push_str(&format!(".size({})", fl(size)));
+                }
+                out.line(&format!(
+                    "ui.label(egui::RichText::new({}){marks});",
+                    plan.text(&run.text)
+                ));
+            }
+            out.close("})");
+            out.line(".response");
+            out.line(".rect");
+        }
         Widget::Button { text, .. } => {
             out.line(&format!("let response = ui.button({});", plan.text(text)));
             if let Some(action) = plan.action(n.id) {

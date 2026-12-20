@@ -57,6 +57,39 @@ pub(super) fn leaf_body(
             }
             ui.label(rich).rect
         }
+        Widget::RichLabel { runs } => {
+            // Runs one after another with no gap, wrapping where the line runs out.
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for run in runs {
+                    let mut rich = egui::RichText::new(run.text.as_str());
+                    if run.monospace {
+                        rich = rich.monospace();
+                    }
+                    if run.look.strong {
+                        rich = rich.strong();
+                    }
+                    if run.look.italic {
+                        rich = rich.italics();
+                    }
+                    if run.look.underline {
+                        rich = rich.underline();
+                    }
+                    if run.look.strikethrough {
+                        rich = rich.strikethrough();
+                    }
+                    if let Some(angland_model::Rgb([r, g, b])) = run.color {
+                        rich = rich.color(Color32::from_rgb(r, g, b));
+                    }
+                    if let Some(size) = run.size {
+                        rich = rich.size(size);
+                    }
+                    ui.label(rich);
+                }
+            })
+            .response
+            .rect
+        }
         Widget::Button {
             text,
             action,
