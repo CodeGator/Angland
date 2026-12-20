@@ -1,6 +1,6 @@
 //! The application: its state, menus, shortcuts and the editing history.
 
-use angland_model::{Document, Kind, NodeId};
+use angland_model::{ComponentId, Document, Kind, NodeId};
 use angland_runtime::State;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -17,6 +17,8 @@ pub(crate) enum Payload {
     New(Kind),
     /// An existing widget, to be moved.
     Move(NodeId),
+    /// A new use of this component.
+    Use(ComponentId),
 }
 
 /// Which view of the document the pointer is over while dragging.
@@ -97,6 +99,12 @@ pub struct App {
     pub(crate) selected: Option<NodeId>,
     /// The other selected widgets (see `selection.rs`).
     pub(crate) more: Vec<NodeId>,
+    /// The component whose own tree the canvas shows, instead of the design.
+    pub(crate) editing: Option<ComponentId>,
+    /// Its name and inputs as they are being typed.
+    pub(crate) draft: Option<crate::components_ui::ComponentDraft>,
+    /// The name being asked for a component about to be made.
+    pub(crate) naming: Option<String>,
     /// Where the panels are.
     pub(crate) dock: egui_dock::DockState<crate::dock::Pane>,
     /// The splash screen shown when the program starts (in the browser; see `splash::run`).
@@ -172,6 +180,9 @@ impl App {
             doc: Tracked::new(doc),
             selected: None,
             more: Vec::new(),
+            editing: None,
+            draft: None,
+            naming: None,
             dock: crate::dock::default_layout(),
             #[cfg(target_arch = "wasm32")]
             splash: crate::splash::Splash::new(),
@@ -223,6 +234,8 @@ impl App {
         self.edits.history.clear();
         self.edits.edit_base = None;
         self.select_only(None);
+        self.editing = None;
+        self.draft = None;
         self.design = State::default();
         self.preview = State::default();
         self.source.dirty = false;
@@ -485,7 +498,7 @@ impl App {
     pub(crate) fn add_widget(&mut self, kind: Kind) {
         if kind == Kind::Panel {
             // A panel is against an edge of the whole design, so it only goes in the top layout.
-            self.add_widget_at(kind, self.doc.root.id, usize::MAX);
+            self.add_widget_at(kind, self.top_id(), usize::MAX);
             return;
         }
         let (parent, index) = self.insertion_point();
@@ -494,14 +507,14 @@ impl App {
 
     /// Where something added or pasted goes: inside the selected layout, after the selected
     /// widget, or at the end of the top layout.
-    fn insertion_point(&self) -> (NodeId, usize) {
+    pub(crate) fn insertion_point(&self) -> (NodeId, usize) {
         match self.selected.and_then(|id| self.doc.get(id)) {
             Some(n) if n.widget.is_container() => (n.id, usize::MAX),
             Some(n) => self
                 .doc
                 .parent_of(n.id)
-                .map_or((self.doc.root.id, usize::MAX), |(p, i)| (p, i + 1)),
-            None => (self.doc.root.id, usize::MAX),
+                .map_or((self.top_id(), usize::MAX), |(p, i)| (p, i + 1)),
+            None => (self.top_id(), usize::MAX),
         }
     }
 
@@ -566,9 +579,10 @@ impl App {
     /// Whether `payload` may be dropped inside `parent`: a widget can't go inside itself.
     pub(crate) fn can_drop(&self, payload: Payload, parent: NodeId) -> bool {
         let is_panel = |kind: Kind| kind == Kind::Panel;
-        let panel_ok = |is_panel: bool| !is_panel || parent == self.doc.root.id;
+        let panel_ok = |is_panel: bool| !is_panel || parent == self.top_id();
         match payload {
             Payload::New(kind) => panel_ok(is_panel(kind)),
+            Payload::Use(c) => self.editing != Some(c),
             Payload::Move(id) => self
                 .moved_with(id)
                 .iter()
@@ -580,6 +594,7 @@ impl App {
     pub(crate) fn drop_payload(&mut self, payload: Payload, parent: NodeId, index: usize) {
         match payload {
             Payload::New(kind) => self.add_widget_at(kind, parent, index),
+            Payload::Use(c) => self.add_use_at(c, parent, index),
             Payload::Move(id) => {
                 let group = self.moved_with(id);
                 let result = if group.len() > 1 {
@@ -625,6 +640,11 @@ impl App {
         };
         let text = match *payload {
             Payload::New(kind) => kind.name().to_owned(),
+            Payload::Use(c) => self
+                .doc
+                .component(c)
+                .map(|c| c.name.clone())
+                .unwrap_or_default(),
             Payload::Move(id) => match self.moved_with(id).len() {
                 1 => self.doc.get(id).map(|n| n.name.clone()).unwrap_or_default(),
                 many => format!("{many} widgets"),
@@ -657,7 +677,7 @@ impl App {
     }
 
     pub(crate) fn delete_selected(&mut self) {
-        let top = self.doc.root.id;
+        let top = self.top_id();
         let removed = self
             .selection()
             .into_iter()
@@ -856,7 +876,7 @@ impl App {
                     ui.close();
                 }
                 ui.separator();
-                let has_selection = self.selection().iter().any(|id| *id != self.doc.root.id);
+                let has_selection = self.selection().iter().any(|id| *id != self.top_id());
                 if ui
                     .add_enabled(has_selection, egui::Button::new("Copy"))
                     .clicked()
@@ -889,6 +909,39 @@ impl App {
                     .clicked()
                 {
                     self.delete_selected();
+                    ui.close();
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Make component..."))
+                    .on_hover_text(
+                        "Turn the selected widgets into a component that can be used again",
+                    )
+                    .clicked()
+                {
+                    self.start_make_component();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        self.selected_use().is_some(),
+                        egui::Button::new("Edit component"),
+                    )
+                    .clicked()
+                {
+                    if let Some(c) = self.selected_use() {
+                        self.edit_component(c);
+                    }
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        self.editing.is_some(),
+                        egui::Button::new("Back to the design"),
+                    )
+                    .clicked()
+                {
+                    self.leave_component();
                     ui.close();
                 }
             });
@@ -963,7 +1016,9 @@ impl App {
             self.guide.bring_up(&ctx);
         }
         self.shortcuts(&ctx);
+        self.check_editing();
         self.leave_prompt(&ctx);
+        self.make_component_window(&ctx);
         self.about_window(&ctx);
         self.guide.show(&ctx);
         #[cfg(not(target_arch = "wasm32"))]

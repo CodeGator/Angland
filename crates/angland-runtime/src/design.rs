@@ -24,6 +24,13 @@ const MARKER: f32 = 3.0;
 /// next to the nearest cell if it is a grid.
 #[must_use]
 pub fn drop_spot(doc: &Document, state: &State, pos: Pos2) -> Option<DropSpot> {
+    drop_spot_in(doc, state, pos, doc.root.id)
+}
+
+/// Like [`drop_spot`], for a design whose top layout is `top`: the layout of a component that is
+/// being edited, where it is not the document's own.
+#[must_use]
+pub fn drop_spot_in(doc: &Document, state: &State, pos: Pos2, top: NodeId) -> Option<DropSpot> {
     // The innermost layout whose drop area has the pointer in it.
     let mut best: Option<(NodeId, f32)> = None;
     for (id, rect) in &state.rects {
@@ -33,7 +40,7 @@ pub fn drop_spot(doc: &Document, state: &State, pos: Pos2) -> Option<DropSpot> {
             best = Some((*id, area.area()));
         }
     }
-    let parent = best.map_or(doc.root.id, |(id, _)| id);
+    let parent = best.map_or(top, |(id, _)| id);
     let node = doc.get(parent)?;
     let rects: Vec<Rect> = node
         .children

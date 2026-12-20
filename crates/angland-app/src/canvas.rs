@@ -1,5 +1,6 @@
 //! The canvas: the UI as it will look, with selection and drop targets drawn over it.
 
+use angland_model::Widget;
 use angland_runtime::{Options, design};
 use egui::{Color32, DragAndDrop, Id, Sense, Stroke, StrokeKind, Ui};
 
@@ -11,6 +12,7 @@ const MARGIN: i8 = 16;
 impl App {
     /// Draws the document in design mode and handles selecting, dragging and dropping.
     pub(crate) fn canvas_ui(&mut self, ui: &mut Ui) {
+        self.component_banner(ui);
         let area = ui.available_rect_before_wrap();
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             egui::Frame::NONE
@@ -24,6 +26,7 @@ impl App {
                             design: true,
                             reveal: self.selected,
                             base: None,
+                            component: self.editing,
                         },
                     );
                 });
@@ -48,13 +51,24 @@ impl App {
             }
         }
 
+        // Double-clicking a use of a component edits the component.
+        if response.double_clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+            && let Some(id) = self.design.node_at(pos)
+            && let Some(Widget::Use { component, .. }) = self.doc.get(id).map(|n| &n.widget)
+        {
+            let component = *component;
+            self.edit_component(component);
+            return;
+        }
+
         // Dragging a widget of the document moves it.
         // The widget is the one under the press, not under the pointer now: by the time a drag
         // is recognised the pointer has already moved a few points.
         if response.drag_started()
             && let Some(pos) = ui.input(|i| i.pointer.press_origin())
             && let Some(id) = self.design.node_at(pos)
-            && id != self.doc.root.id
+            && id != self.top_id()
         {
             // Dragging one of several selected widgets takes them all.
             if !self.is_selected(id) {
@@ -68,7 +82,7 @@ impl App {
         let mut spot = None;
         if let Some(payload) = response.dnd_hover_payload::<Payload>()
             && let Some(pos) = ui.ctx().pointer_latest_pos()
-            && let Some(found) = design::drop_spot(&self.doc, &self.design, pos)
+            && let Some(found) = design::drop_spot_in(&self.doc, &self.design, pos, self.top_id())
             && self.can_drop(*payload, found.parent)
         {
             self.drag.hint = Some(DropHint {

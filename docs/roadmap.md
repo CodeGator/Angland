@@ -29,9 +29,9 @@ takes the values and a `&mut` for each slot. Several files (importing a componen
    is generated as the widgets it stands for, with the inputs filled in; compiled and compared
    with the designer in `angland-codegen-check` (`samples/components.frx`). One function per
    component could follow for slots that hold a single value.
-4. Designer: "Make component" from a selection, the palette lists components, the inspector edits a
-   use's inputs, and "Edit component" opens the component's own tree on the canvas.
-5. Guide, sample (`samples/components.frx`), and the handoff.
+4. Designer (**done**): Edit > Make component, the palette lists components, the inspector edits a
+   use's inputs, and "Edit component" (or a double-click) opens the component's own tree on the canvas.
+5. Guide, sample (`samples/components.frx`), and the handoff (**done**).
 
 *Option, not yet planned: named custom controls.* A control is declared once (name, icon, the Rust
 function, and a few typed properties, perhaps in a registry file in the project). It

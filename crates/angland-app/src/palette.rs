@@ -22,6 +22,7 @@ impl App {
                     });
                     ui.add_space(2.0);
                 }
+                self.palette_components(ui);
             });
     }
 

@@ -20,7 +20,11 @@ impl App {
             ui.weak("Select a widget on the canvas or in the list.");
             return;
         };
-        let is_root = id == self.doc.root.id;
+        let is_root = id == self.top_id();
+        if self.selected_use().is_some() {
+            self.use_inspector_ui(ui, id);
+            ui.separator();
+        }
         // What the parent does decides which layout settings mean anything.
         let parent_flow = self
             .doc

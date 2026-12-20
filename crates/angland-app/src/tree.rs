@@ -30,7 +30,7 @@ impl App {
     /// Lists the document's widgets; click one to select it, drag one to move it.
     pub(crate) fn tree_ui(&mut self, ui: &mut Ui) {
         let mut rows = Vec::new();
-        collect(&self.doc.root, 0, &mut rows);
+        collect(self.top(), 0, &mut rows);
         // The widgets in the order the list shows them, for a range.
         let order: Vec<NodeId> = rows.iter().map(|r| r.id).collect();
         let accent = ui.visuals().selection.stroke.color;
@@ -62,7 +62,7 @@ impl App {
                             self.select_only(Some(row.id));
                         }
                     }
-                    let is_root = row.id == self.doc.root.id;
+                    let is_root = row.id == self.top_id();
                     if response.drag_started() && !is_root {
                         DragAndDrop::set_payload(ui.ctx(), Payload::Move(row.id));
                     }

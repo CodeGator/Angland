@@ -286,6 +286,27 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Components",
+        text: &[
+            "A component is a piece of design made once and used in many places, such as a \
+             labelled field or a header. Select the widgets, then choose Edit > Make component \
+             and give it a name. They are replaced by a use of the component, and it appears in \
+             the palette under Components: click it to add another use, or drag it where you \
+             want it.",
+            "Double-click a use on the canvas (or choose Edit > Edit component) to change the \
+             component itself: the canvas then shows its own widgets, every use changes with it, \
+             and Done goes back to the design.",
+            "While editing, Inputs lists what each use can give. A text input is put where a \
+             widget's text says its name in braces, such as {title}. A data slot is a name that \
+             widgets inside bind to; each use says which field of your program's data it stands \
+             for. Choose Apply to change the name and inputs. Select a use to fill in its \
+             inputs in the Inspector.",
+            "A component can be used inside another, but not inside itself, and not hold \
+             windows, dialogs, panels or rows. Generated code writes each use out in place.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Theme and fonts",
         text: &[
             "The Theme panel sets the look of the whole design. It applies to the design only, \

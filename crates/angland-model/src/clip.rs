@@ -135,6 +135,17 @@ impl Document {
                     "that copy is damaged: \"{name}\" is not a layout but has widgets inside"
                 )));
             }
+            let mut missing = false;
+            node.walk(&mut |n| {
+                if let Widget::Use { component, .. } = n.widget {
+                    missing |= self.component(component).is_none();
+                }
+            });
+            if missing {
+                return Err(Error::Clip(
+                    "that copy uses a component this document does not have".into(),
+                ));
+            }
             node.clamp_layouts();
             set_images(&mut node, &rename);
             trial.renumber(&mut node);

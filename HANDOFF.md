@@ -131,7 +131,7 @@ quotes; git has those.
   `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
   release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.3.0
   once 0.4.0 is released. `cargo deny` not run with the new dependencies (`ureq`, `sha2`, `windows-registry`).
-- **Components (roadmap 3, steps 1 to 3 of 5 done, not yet in any UI):** `angland-model/src/component.rs` and
+- **Components (roadmap 3, steps 1 to 5 done):** designer UI in `angland-app/src/components_ui.rs` (`App::editing` swaps the canvas, tree and selection to a component's tree through `top()`/`top_id()`; Edit > Make component, palette "Components", inspector for a use, banner with name/inputs drafts applied by "Apply"; double-click a use edits it). `angland-model/src/component.rs` and
   `Document::components` (see the roadmap for the plan). A `Widget::Use` is a leaf; `Kind::Use` is not in
   `Kind::ALL`. `Document::get/get_mut/parent_of/walk_all` cover the components' trees as well as the
   design's; `walk` is the design only. The runtime draws a use by expanding it once per document change (`render/derived.rs`: `Derived::root`, the use stays as a

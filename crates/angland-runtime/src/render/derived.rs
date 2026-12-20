@@ -82,6 +82,12 @@ pub(super) fn derived(ctx: &egui::Context, doc: &Document) -> std::sync::Arc<Der
             }
         }
     });
+    // What a component being edited keeps is under the names of its slots.
+    for c in doc.components() {
+        if let Some(root) = doc.expanded_component(c.id) {
+            root.walk_outside_rows(&mut |n| add(n));
+        }
+    }
     let made = std::sync::Arc::new(Derived {
         doc: doc.clone(),
         root,

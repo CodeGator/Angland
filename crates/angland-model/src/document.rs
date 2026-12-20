@@ -972,6 +972,140 @@ impl Document {
         Ok(id)
     }
 
+    /// Makes a component of the widgets `ids`, which must be in the same layout, and puts a use of
+    /// it where the first of them was. One layout alone becomes the component's top; anything
+    /// else is put in a vertical layout that does. Every value the widgets keep (and every value
+    /// their conditions test) becomes a data slot named for the first part of its binding
+    /// (`account` for `account.name`), which the use points at that same field, so that the design
+    /// looks and works just as it did. Gives the component's id and the use's.
+    ///
+    /// # Errors
+    /// If `ids` is empty, holds the top layout, is not all in one layout, or the widgets can't make
+    /// a component (see [`Document::add_component`]); then nothing is changed.
+    pub fn make_component(
+        &mut self,
+        ids: &[NodeId],
+        name: &str,
+    ) -> Result<(ComponentId, NodeId), Error> {
+        // In the order they are in, with nothing that is inside another of them.
+        let mut chosen: Vec<NodeId> = Vec::new();
+        self.walk_all(|n| {
+            let inside_another = ids
+                .iter()
+                .any(|other| *other != n.id && self.contains(*other, n.id));
+            if ids.contains(&n.id) && !inside_another {
+                chosen.push(n.id);
+            }
+        });
+        if chosen.is_empty() {
+            return Err(Error::NotAllowed(
+                "select the widgets to make a component of",
+            ));
+        }
+        let mut places = Vec::new();
+        for id in &chosen {
+            let (parent, index) = self.parent_of(*id).ok_or(Error::NotAllowed(
+                "the top layout can't be made a component",
+            ))?;
+            places.push((parent, index));
+        }
+        let parent = places[0].0;
+        if places.iter().any(|(p, _)| *p != parent) {
+            return Err(Error::NotAllowed(
+                "the widgets to make a component of must be in the same layout",
+            ));
+        }
+        let first_index = places.iter().map(|(_, i)| *i).min().unwrap_or(0);
+        // Out they come, last first, so that the places stay right; they go back if it fails.
+        let mut taken: Vec<(usize, Node)> = Vec::new();
+        for (id, (_, index)) in chosen.iter().zip(&places).rev() {
+            let node = self.remove(*id).ok_or(Error::NoSuchNode)?;
+            taken.push((*index, node));
+        }
+        taken.reverse();
+        let put_back = |doc: &mut Document, taken: Vec<(usize, Node)>| {
+            for (index, node) in taken {
+                let _ = doc.insert(parent, index, node);
+            }
+        };
+        let root = if let [(_, only)] = taken.as_slice()
+            && only.widget.is_container()
+            && !only.widget.is_floating()
+            && !matches!(only.widget, Widget::Repeat { .. })
+        {
+            only.clone()
+        } else {
+            let mut wrapper = self.create(Kind::Vertical);
+            wrapper.children = taken.iter().map(|(_, n)| n.clone()).collect();
+            wrapper
+        };
+        let slots = slots_of(&root);
+        let id = match self.add_component(name, root) {
+            Ok(id) => id,
+            Err(e) => {
+                put_back(self, taken);
+                return Err(e);
+            }
+        };
+        if self
+            .set_params(
+                id,
+                slots
+                    .iter()
+                    .map(|s| Param {
+                        name: s.clone(),
+                        kind: ParamKind::Slot,
+                        default: String::new(),
+                    })
+                    .collect(),
+            )
+            .is_err()
+        {
+            // Not possible with names that were checked; but if so, nothing is left half done.
+            let _ = self.remove_component(id);
+            put_back(self, taken);
+            return Err(Error::NotAllowed("the component's inputs are not valid"));
+        }
+        let mut used = self.create_use(id).ok_or(Error::NoSuchNode)?;
+        used.widget = Widget::Use {
+            component: id,
+            args: slots
+                .into_iter()
+                .map(|s| crate::component::Arg {
+                    param: s.clone(),
+                    value: s,
+                })
+                .collect(),
+        };
+        let use_id = used.id;
+        self.insert(parent, first_index, used)?;
+        Ok((id, use_id))
+    }
+
+    /// The tree of a component with the uses inside it put in, as it is drawn while the component
+    /// is being edited (see [`Document::expanded_root`]).
+    #[must_use]
+    pub fn expanded_component(&self, id: ComponentId) -> Option<Node> {
+        Some(self.expand_node(&self.component(id)?.root, 0))
+    }
+
+    /// Gives a component another name.
+    ///
+    /// # Errors
+    /// If there is no such component, or the name is empty or another component has it.
+    pub fn rename_component(&mut self, id: ComponentId, name: &str) -> Result<(), Error> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::NotAllowed("a component needs a name"));
+        }
+        if self.component_name_taken(name, Some(id)) {
+            return Err(Error::NotAllowed("another component has that name"));
+        }
+        let component = self.component_mut(id).ok_or(Error::NoSuchNode)?;
+        name.clone_into(&mut component.name);
+        Ok(())
+    }
+
     /// Whether a component other than `except` is called `name` (the case of letters is ignored).
     #[must_use]
     pub fn component_name_taken(&self, name: &str, except: Option<ComponentId>) -> bool {
@@ -1279,6 +1413,28 @@ impl NodeId {
     pub fn is_inside_use(self) -> bool {
         self.0 >> 63 == 1
     }
+}
+
+/// The slots a component made of `root` needs: the first part of each value the widgets keep or
+/// their conditions test, once each, in the order they come.
+fn slots_of(root: &Node) -> Vec<String> {
+    let mut slots: Vec<String> = Vec::new();
+    root.walk(&mut |n| {
+        let mut names: Vec<&str> = n.widget.binding().into_iter().collect();
+        for gate in [&n.visible, &n.enabled] {
+            if let Gate::When(c) = gate {
+                names.push(&c.binding);
+            }
+        }
+        for name in names {
+            let first = name.trim().split('.').next().unwrap_or_default();
+            if is_param_name(first) && !slots.iter().any(|s| s == first) {
+                slots.push(first.to_owned());
+            }
+        }
+    });
+    slots.truncate(MAX_PARAMS);
+    slots
 }
 
 /// Whether `params` are fit to be a component's inputs; why not if they are not.
@@ -2201,5 +2357,150 @@ mod tests {
     fn a_document_without_components_is_written_as_it_always_was() {
         let (doc, ..) = sample();
         assert!(!doc.to_ron().unwrap().contains("components"));
+    }
+
+    /// The bindings of the widgets in the design as it is drawn, in order.
+    fn drawn_bindings(doc: &Document) -> Vec<String> {
+        let mut found = Vec::new();
+        doc.expanded_root().walk(&mut |n| {
+            if let Some(b) = n.widget.binding() {
+                found.push(b.to_owned());
+            }
+        });
+        found
+    }
+
+    /// A root holding a label, a text box bound to `user.name` and a check box bound to `agree`
+    /// that is shown while `agree` is not ticked, then a button. Gives the document and the ids of
+    /// the first three.
+    fn form() -> (Document, [NodeId; 3]) {
+        let mut doc = Document::new();
+        let label = doc.create(Kind::Label);
+        let mut edit = doc.create(Kind::TextEdit);
+        if let Widget::TextEdit { binding, .. } = &mut edit.widget {
+            *binding = "user.name".into();
+        }
+        let mut check = doc.create(Kind::Checkbox);
+        if let Widget::Checkbox { binding, .. } = &mut check.widget {
+            *binding = "agree".into();
+        }
+        check.visible = Gate::When(crate::gate::Condition {
+            binding: "extra".into(),
+            test: crate::gate::Test::NotEmpty,
+            value: String::new(),
+        });
+        let ids = [label.id, edit.id, check.id];
+        let button = doc.create(Kind::Button);
+        for (i, n) in [label, edit, check, button].into_iter().enumerate() {
+            doc.insert(doc.root.id, i, n).unwrap();
+        }
+        (doc, ids)
+    }
+
+    #[test]
+    fn making_a_component_of_some_widgets_leaves_the_design_as_it_was() {
+        let (mut doc, ids) = form();
+        let before = drawn_bindings(&doc);
+        let (id, use_id) = doc.make_component(&ids, "Agreement").unwrap();
+        // The use is where the first was, and the button is still after it.
+        assert_eq!(doc.root.children.len(), 2);
+        assert_eq!(doc.root.children[0].id, use_id);
+        assert!(matches!(doc.root.children[1].widget, Widget::Button { .. }));
+        let c = doc.component(id).unwrap();
+        assert_eq!(c.root.children.len(), 3);
+        let slots: Vec<&str> = c.params.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(slots, ["user", "agree", "extra"]);
+        // It draws, and works, as before: each slot points at the name it came from.
+        assert_eq!(drawn_bindings(&doc), before);
+        let drawn = doc.expanded_root();
+        let check = drawn.children[0].children[0].children[2].clone();
+        assert!(matches!(&check.visible, Gate::When(c) if c.binding == "extra"));
+        assert!(Document::from_ron(&doc.to_ron().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_layout_alone_becomes_the_component_itself() {
+        let mut doc = Document::new();
+        let mut row = doc.create(Kind::Horizontal);
+        let label = doc.create(Kind::Label);
+        row.children.push(label);
+        let row_id = row.id;
+        doc.insert(doc.root.id, 0, row).unwrap();
+        let (id, _) = doc.make_component(&[row_id], "Row").unwrap();
+        assert_eq!(doc.component(id).unwrap().root.id, row_id);
+        assert!(doc.component(id).unwrap().params.is_empty());
+        assert_eq!(doc.root.children.len(), 1);
+    }
+
+    #[test]
+    fn a_component_that_cannot_be_made_leaves_everything_where_it_was() {
+        let (mut doc, ids) = form();
+        let before = doc.clone();
+        // Not in one layout.
+        let mut group = doc.create(Kind::Group);
+        let inner = doc.create(Kind::Label);
+        let inner_id = inner.id;
+        group.children.push(inner);
+        let group_id = group.id;
+        doc.insert(doc.root.id, 4, group).unwrap();
+        let with_group = doc.clone();
+        assert!(doc.make_component(&[ids[0], inner_id], "X").is_err());
+        assert_eq!(doc.root, with_group.root);
+        // A window can't be in one.
+        let mut window = doc.create(Kind::Window);
+        let w = doc.create(Kind::Label);
+        window.children.push(w);
+        let window_id = window.id;
+        doc.insert(doc.root.id, 5, window).unwrap();
+        let with_window = doc.clone();
+        assert!(doc.make_component(&[ids[0], window_id], "X").is_err());
+        assert_eq!(doc.root, with_window.root);
+        // Nothing, the top layout, a name that is empty.
+        assert!(doc.make_component(&[], "X").is_err());
+        assert!(doc.make_component(&[doc.root.id], "X").is_err());
+        assert!(doc.make_component(&[ids[0]], " ").is_err());
+        assert_eq!(doc.root, with_window.root);
+        assert!(doc.components().is_empty());
+        let _ = (before, group_id);
+    }
+
+    #[test]
+    fn what_is_in_a_component_can_be_made_a_component_too() {
+        let (mut doc, ids) = form();
+        let (outer, _) = doc.make_component(&ids, "Outer").unwrap();
+        let inner_label = doc.component(outer).unwrap().root.children[0].id;
+        let edit = doc.component(outer).unwrap().root.children[1].id;
+        let (inner, use_id) = doc.make_component(&[inner_label, edit], "Inner").unwrap();
+        assert_ne!(inner, outer);
+        assert_eq!(doc.uses_of(inner), vec![use_id]);
+        assert!(Document::from_ron(&doc.to_ron().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_component_is_expanded_for_editing_and_renamed() {
+        let (mut doc, id, _) = with_field();
+        let editing = doc.expanded_component(id).unwrap();
+        assert_eq!(editing.id, doc.component(id).unwrap().root.id);
+        assert!(doc.rename_component(id, " ").is_err());
+        doc.rename_component(id, "Labelled").unwrap();
+        assert_eq!(doc.component(id).unwrap().name, "Labelled");
+        let other = doc.create(Kind::Vertical);
+        let b = doc.add_component("Other", other).unwrap();
+        assert!(doc.rename_component(b, "labelled").is_err());
+        assert!(doc.rename_component(b, "Other").is_ok());
+    }
+
+    #[test]
+    fn a_use_copied_to_another_document_is_refused_unless_it_has_the_component() {
+        let (doc, _, use_id) = with_field();
+        let text = doc.copy_nodes(&[use_id]).unwrap();
+        let mut elsewhere = Document::new();
+        let root = elsewhere.root.id;
+        let err = elsewhere.paste(&text, root, 0).unwrap_err().to_string();
+        assert!(err.contains("component"), "{err}");
+        assert!(elsewhere.root.children.is_empty());
+        let mut same = doc;
+        let root = same.root.id;
+        assert_eq!(same.paste(&text, root, 0).unwrap().len(), 1);
     }
 }

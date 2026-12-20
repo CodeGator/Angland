@@ -40,6 +40,9 @@ pub struct Options {
     /// Draw dark or light whatever the document's theme says (to see how a design looks both
     /// ways). Colours the theme sets itself stay.
     pub base: Option<angland_model::Base>,
+    /// In the designer, draw this component's own tree instead of the design: the component is
+    /// being edited. (Uses inside it are put in as usual.)
+    pub component: Option<angland_model::ComponentId>,
 }
 
 /// Draws the document into `ui`. Widgets take their values from `state` and write them back;
@@ -68,7 +71,15 @@ pub fn show(ui: &mut Ui, doc: &Document, state: &mut State, options: Options) {
             cross: Align::Auto,
             id: u64::MAX,
         };
-        node(ui, &drawn.root, state, options, top);
+        // A component being edited is drawn instead of the design.
+        let editing = options.component.and_then(|c| doc.expanded_component(c));
+        node(
+            ui,
+            editing.as_ref().unwrap_or(&drawn.root),
+            state,
+            options,
+            top,
+        );
     });
 }
 

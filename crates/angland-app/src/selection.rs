@@ -12,7 +12,7 @@ impl App {
     /// The selected widgets, in the order they come in the document.
     pub(crate) fn selection(&self) -> Vec<NodeId> {
         let mut out = Vec::new();
-        self.doc.walk(|n| {
+        self.top().walk(&mut |n| {
             if self.is_selected(n.id) {
                 out.push(n.id);
             }
@@ -87,7 +87,7 @@ impl App {
         }
         // The top layout holds everything, so with others it would swallow them: it goes instead.
         if all.len() > 1 {
-            all.retain(|id| *id != self.doc.root.id);
+            all.retain(|id| *id != self.top_id());
         }
         let kept: Vec<NodeId> = all
             .iter()
