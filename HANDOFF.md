@@ -104,7 +104,7 @@ quotes; git has those.
   (labels, buttons, checkbox, hint, link, tab pages, titles, tooltips, combo and radio items); the text
   written in the designer is the key, and the designer and Preview show it as written. Not translated:
   the "Not a web address" note and Custom widgets' own text. `samples/translated.frx` is compiled by
-  `angland-codegen-check`.
+  `angland-codegen-check`. **Texts export:** `angland_codegen::texts`/`texts_json` list the same texts (a test keeps them in step with what the code translates); File > Export texts… saves `texts.json`, and `angland-cli texts <design> [-o file] [--force]` prints or writes it (never replaces a file without `--force`). No `.po` yet.
 - **Limits and failures (audit, done):** `Document::from_ron` refuses a file over 64 MB, over 16 fonts, a
   font over 12 MB, or a picture over 4 MB / 8192 px a side (header read by `image_size`), and brings
   `Repeat.rows` to 1..=`Widget::MAX_ROWS` (20). A save snapshots the document (`App::saving`), so one that

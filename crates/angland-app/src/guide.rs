@@ -531,7 +531,9 @@ const GUIDE: &[Section] = &[
              for each item.",
             "• Translate text with: A function of yours, such as crate::translate, of type \
              fn(&str) -> String. The code calls it on each text the user reads, so the text \
-             written in the design is the key.",
+             written in the design is the key. File > Export texts… saves every such text as a \
+             JSON file that maps each one to itself, for a translator to fill in; \
+             angland-cli texts design.frx -o texts.json does the same from a terminal.",
             "To make the code from outside Angland, use angland-cli generate design.frx -o \
              ui.rs, which can also check that the file is up to date. Or call the angland-build \
              crate from a build.rs, so that the code is made again whenever the design changes. \

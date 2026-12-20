@@ -4,6 +4,7 @@
 //! angland-cli generate ui.frx -o src/ui.rs          write the code, and its fonts beside it
 //! angland-cli generate ui.frx -o src/ui.rs --check  say whether what is there is up to date
 //! angland-cli generate ui.frx -o src/ui.rs --tests src/ui_tests.rs   also write a screen test
+//! angland-cli texts ui.frx -o texts.json            list the texts a translator needs
 //! ```
 //!
 //! The code is the same the designer's Export makes, because both use `angland-codegen`.
@@ -25,6 +26,7 @@ Generates Rust (for egui) from an Angland design.
 
 Usage:
   angland-cli generate <design.frx> -o <output.rs> [--tests <tests.rs>] [--check]
+  angland-cli texts <design.frx> [-o <texts.json>] [--force]
   angland-cli --help | --version
 
 generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts folder beside
@@ -32,6 +34,10 @@ generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts
 --tests    Also writes an egui_kittest test of the screen to <tests.rs>, for the module <output.rs>
            makes (they sit side by side). It needs egui_kittest 0.36 with its snapshot and wgpu
            features as a dev-dependency.
+texts      Lists the texts the generated code passes to the translate function, once each, as a
+           JSON object that maps each text to itself, for a translator to fill in. It goes to the
+           standard output, or to <texts.json>, which is never replaced unless --force is given
+           (it may hold translations).
 --check    Writes nothing. Says what is missing or out of date, and exits with 1 if anything is.
            Line endings are not compared.
 
@@ -45,6 +51,11 @@ The generated code needs one version of egui only, which is named below and in t
 enum Command {
     Help,
     Version,
+    Texts {
+        input: String,
+        output: Option<String>,
+        force: bool,
+    },
     Generate {
         input: String,
         output: String,
@@ -59,6 +70,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
         None | Some("--help" | "-h" | "help") => return Ok(Command::Help),
         Some("--version" | "-V") => return Ok(Command::Version),
         Some("generate") => {}
+        Some("texts") => return parse_texts(it),
         Some(other) => return Err(format!("unknown command \"{other}\"")),
     }
     let (mut input, mut output, mut tests, mut check) = (None, None, None, false);
@@ -84,6 +96,26 @@ fn parse(args: &[String]) -> Result<Command, String> {
     })
 }
 
+fn parse_texts<'a>(mut it: impl Iterator<Item = &'a String>) -> Result<Command, String> {
+    let (mut input, mut output, mut force) = (None, None, false);
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--force" => force = true,
+            "-o" | "--output" => {
+                output = Some(it.next().ok_or("-o needs a file name")?.clone());
+            }
+            flag if flag.starts_with('-') => return Err(format!("unknown option \"{flag}\"")),
+            file if input.is_none() => input = Some(file.to_owned()),
+            extra => return Err(format!("unexpected \"{extra}\": one design at a time")),
+        }
+    }
+    Ok(Command::Texts {
+        input: input.ok_or("which design? give the .frx file")?,
+        output,
+        force,
+    })
+}
+
 /// Runs the command in `args` (without the program's name), writing what it says to `out` and
 /// the problems to `err`, and returns the exit status.
 pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
@@ -104,12 +136,58 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             let _ = writeln!(out, "angland-cli {}", env!("CARGO_PKG_VERSION"));
             OK
         }
+        Command::Texts {
+            input,
+            output,
+            force,
+        } => texts(&input, output.as_deref(), force, out, err),
         Command::Generate {
             input,
             output,
             tests,
             check,
         } => generate(&input, &output, tests.as_deref(), check, out, err),
+    }
+}
+
+fn texts(
+    input: &str,
+    output: Option<&str>,
+    force: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let doc = match std::fs::read_to_string(input)
+        .map_err(|e| format!("could not read {input}: {e}"))
+        .and_then(|t| Document::from_ron(&t).map_err(|e| format!("{input}: {e}")))
+    {
+        Ok(d) => d,
+        Err(message) => {
+            let _ = writeln!(err, "error: {message}");
+            return FAILED;
+        }
+    };
+    let json = angland_codegen::texts_json(&doc);
+    let Some(output) = output else {
+        let _ = write!(out, "{json}");
+        return OK;
+    };
+    if !force && Path::new(output).exists() {
+        let _ = writeln!(
+            err,
+            "error: {output} already exists, and may hold translations, so it was not replaced. Use --force to replace it."
+        );
+        return FAILED;
+    }
+    match std::fs::write(output, json) {
+        Ok(()) => {
+            let _ = writeln!(out, "wrote {output}");
+            OK
+        }
+        Err(e) => {
+            let _ = writeln!(err, "error: could not write {output}: {e}");
+            FAILED
+        }
     }
 }
 
@@ -232,6 +310,30 @@ mod tests {
         let (code, out, _) = run_with(&["--help"]);
         assert!((code, out.contains("--check")) == (OK, true));
         assert!(run_with(&["--version"]).1.starts_with("angland-cli "));
+    }
+
+    #[test]
+    fn it_lists_the_texts_and_never_replaces_a_file_without_being_told() {
+        let (code, out, _) = run_with(&["texts", &sample("translated.frx")]);
+        assert_eq!(code, OK);
+        assert!(
+            out.starts_with("{\n  \"") && out.ends_with("\n}\n"),
+            "{out}"
+        );
+
+        let dir = temp("texts");
+        let file = dir.join("texts.json").to_string_lossy().into_owned();
+        let args = ["texts", &sample("translated.frx"), "-o", &file];
+        assert_eq!(run_with(&args).0, OK);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), out);
+        std::fs::write(&file, "translated").unwrap();
+        let (code, _, err) = run_with(&args);
+        assert!(code == FAILED && err.contains("--force"), "{err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "translated");
+        let forced = ["texts", &sample("translated.frx"), "-o", &file, "--force"];
+        assert_eq!(run_with(&forced).0, OK);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), out);
+        assert_eq!(run_with(&["texts"]).0, FAILED);
     }
 
     #[test]

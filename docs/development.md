@@ -12,7 +12,7 @@ angland-codegen    generate(&Document, bundled fonts) -> Generated { code, fonts
       |            same drawing written out as Rust that needs only egui (plan.rs names things,
       |            widgets.rs writes each widget, support.rs.txt is the helper code every file
       |            carries, theme.rs writes apply_theme)
-angland-cli        generate / generate --check on a .frx file, using codegen's `files::write` and
+angland-cli        texts (the list of texts to translate, from codegen's `texts`), generate / generate --check on a .frx file, using codegen's `files::write` and
       |            `files::stale` (the same ones the designer's Export uses)
 angland-build      generate(design, output) for a build.rs: rerun-if-changed, warnings to Cargo,
       |            writes only when the output differs; generate_with_test also writes the screen test

@@ -196,8 +196,7 @@ impl Files {
         });
     }
 
-    /// Hands the user a file to keep. In the browser that is a download.
-    #[cfg(target_arch = "wasm32")]
+    /// Hands the user a file to keep: a save dialog, which in the browser is a download.
     pub(crate) fn download(&self, ctx: &egui::Context, name: &str, bytes: Vec<u8>) {
         let (tx, ctx, name) = (self.tx.clone(), ctx.clone(), name.to_owned());
         spawn(async move {

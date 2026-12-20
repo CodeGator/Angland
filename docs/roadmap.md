@@ -86,8 +86,9 @@ a small addition to the same history.
 
 ## 15. Translation files
 
-*Missing:* generated code calls the user's translate function on every text, but there is no way to
-get the list of texts out. Exporting the keys (a `.po` or JSON file) would complete the loop.
+*Done:* File > Export texts… and `angland-cli texts` write the keys as JSON (`angland-codegen`'s
+`texts`). *Missing:* a `.po`/`.pot` export, and reading translations back in (the program loads its
+own file today).
 
 ## 16. Problems pane: later steps
 

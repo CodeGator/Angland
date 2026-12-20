@@ -928,6 +928,14 @@ impl App {
                     self.copy_code(&ctx);
                     ui.close();
                 }
+                if ui
+                    .button("Export texts…")
+                    .on_hover_text("Every text the design shows, as JSON for a translator")
+                    .clicked()
+                {
+                    self.export_texts(&ctx);
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("Preferences…").clicked() {
                     self.show_preferences = true;

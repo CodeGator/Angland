@@ -13,6 +13,7 @@ pub mod files;
 mod names;
 mod plan;
 mod screen_test;
+mod texts;
 mod theme;
 mod widgets;
 
@@ -20,6 +21,7 @@ use angland_model::{Align, Document, Flow, Layout, Node, Sides, Size};
 
 use crate::plan::Plan;
 pub use crate::screen_test::{generate_test, module_name};
+pub use crate::texts::{texts, texts_json};
 
 /// The first line of every generated file. A folder export refuses to overwrite a file that has
 /// a `ui.rs` name but not this line, in case it is someone's own.

@@ -60,6 +60,19 @@ impl App {
         }
     }
 
+    /// Offers the texts of the design, as JSON for a translator, to save.
+    pub(crate) fn export_texts(&mut self, ctx: &egui::Context) {
+        let json = angland_codegen::texts_json(&self.doc);
+        if json
+            == "{}
+"
+        {
+            self.status = "Nothing in this design is translated: no widget has a text.".into();
+            return;
+        }
+        self.files.download(ctx, "texts.json", json.into_bytes());
+    }
+
     /// The Code view: what the design comes to as Rust, to read before it is exported.
     pub(crate) fn code_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
