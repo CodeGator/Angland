@@ -8,7 +8,7 @@ quotes; git has those.
 
 ## Status (2026-12-20)
 
-- **0.4.0** is the working branch. 0.3.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.3.0:
+- **0.5.0** is the working branch. 0.4.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.4.0:
   installer, portable zip, web zip); the repository is `CodeGator/Angland`, `main` is the last release.
 - Built and checked by tests, clippy and `cargo check` for `wasm32-unknown-unknown`: the model, the
   runtime, and the designer (palette, widget list, canvas with drag-and-drop, inspector, undo and
