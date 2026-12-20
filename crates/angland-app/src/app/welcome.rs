@@ -195,11 +195,15 @@ impl App {
         };
         tour.step = k.min(STEPS.len() - 1);
         let step = &STEPS[tour.step];
-        // The part the card is about is brought to the front, if it is a tab behind another.
-        if let Some(pane) = step.spot.and_then(crate::tour::Spot::pane)
-            && let Some(at) = self.dock.find_tab(&pane)
-        {
-            let _ = self.dock.set_active_tab(at);
+        // The part the card is about is shown: brought to the front if it is a tab behind
+        // another, opened if it was closed (the layout is put back when the tour ends).
+        if let Some(pane) = step.spot.and_then(crate::tour::Spot::pane) {
+            match self.dock.find_tab(&pane) {
+                Some(at) => {
+                    let _ = self.dock.set_active_tab(at);
+                }
+                None => crate::dock::toggle(&mut self.dock, pane),
+            }
         }
         let wanted = step.select;
         let mut found = None;
@@ -337,7 +341,13 @@ mod tests {
         app.go_to_tour_step(6);
         assert_eq!(front(&app, Pane::Design), Some(Pane::Preview));
 
+        // The Problems pane is closed to begin with, and is opened for its card.
+        assert!(app.dock.find_tab(&Pane::Problems).is_none());
+        app.go_to_tour_step(7);
+        assert!(app.dock.find_tab(&Pane::Problems).is_some());
+
         app.end_tour();
+        assert!(app.dock.find_tab(&Pane::Problems).is_none(), "closed again");
         assert_eq!(front(&app, Pane::Properties), Some(Pane::Theme));
         assert_eq!(
             ron::to_string(&app.dock).unwrap(),
