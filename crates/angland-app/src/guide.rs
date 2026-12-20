@@ -111,7 +111,8 @@ const GUIDE: &[Section] = &[
         title: "Adding and moving widgets",
         text: &[
             "The Palette groups the kinds of widget as Layouts, Basic, Input and Display. Each is \
-             a picture; point at it to see its name.",
+             a picture; point at it to see its name. Select a widget on the canvas or in the \
+             list and the button of its kind lights up, scrolling into view if it was hidden.",
             "• Click: Adds the widget inside the selected layout, or after the selected widget. \
              With nothing selected, it goes at the end of the top layout.",
             "• Drag: Drop the widget on the canvas or in the Widgets list. The layout that would \
@@ -455,7 +456,9 @@ const GUIDE: &[Section] = &[
         title: "Preview",
         text: &[
             "The Preview tab draws the design as it will run: buttons can be clicked and boxes \
-             take text. What you type there is only for trying; it never changes the design.",
+             take text. What you type there is only for trying; it never changes the design. \
+             While Preview is in front, the palette, the properties and the theme are greyed out, because \
+             there is nothing in it to select or add to.",
             "• Look: Theme's own, Light or Dark. The colours the theme sets itself stay as they \
              are.",
             "• Size: Fit to tab, or a Phone, Tablet, Laptop or Desktop window, or Custom with a \

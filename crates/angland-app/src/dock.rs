@@ -117,6 +117,8 @@ pub(crate) fn restore(storage: Option<&dyn eframe::Storage>) -> Option<DockState
 /// What a tab shows: the app, with the pane it is drawing.
 struct Viewer<'a> {
     app: &'a mut App,
+    /// The Preview tab is the one in front, so the editing panes have nothing to act on.
+    previewing: bool,
 }
 
 impl TabViewer for Viewer<'_> {
@@ -145,17 +147,23 @@ impl TabViewer for Viewer<'_> {
         egui::Frame::new()
             .inner_margin(6)
             .show(ui, |ui| match *tab {
-                Pane::Palette => app.palette_ui(ui),
+                Pane::Palette => {
+                    ui.add_enabled_ui(!self.previewing, |ui| app.palette_ui(ui));
+                }
                 Pane::Widgets => app.tree_ui(ui),
                 Pane::Properties => {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
-                        .show(ui, |ui| app.inspector_ui(ui));
+                        .show(ui, |ui| {
+                            ui.add_enabled_ui(!self.previewing, |ui| app.inspector_ui(ui));
+                        });
                 }
                 Pane::Theme => {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
-                        .show(ui, |ui| app.theme_ui(ui));
+                        .show(ui, |ui| {
+                            ui.add_enabled_ui(!self.previewing, |ui| app.theme_ui(ui));
+                        });
                 }
                 Pane::Design | Pane::Preview | Pane::Code | Pane::Problems => {}
             });
@@ -167,6 +175,7 @@ impl App {
     pub(crate) fn dock_ui(&mut self, ui: &mut egui::Ui) {
         // The dock is taken out while it is drawn, because what it draws is the app.
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
+        let previewing = is_in_front(&dock, Pane::Preview);
         let style = Style::from_egui(ui.style());
         let backdrop = egui::Frame::central_panel(ui.style()).inner_margin(0);
         egui::CentralPanel::default()
@@ -176,10 +185,27 @@ impl App {
                     .style(style)
                     .show_leaf_close_all_buttons(false)
                     .show_leaf_collapse_buttons(false)
-                    .show_inside(ui, &mut Viewer { app: self });
+                    .show_inside(
+                        ui,
+                        &mut Viewer {
+                            app: self,
+                            previewing,
+                        },
+                    );
             });
         self.dock = dock;
     }
+}
+
+/// Whether `pane` is the tab showing in its group.
+fn is_in_front(dock: &DockState<Pane>, pane: Pane) -> bool {
+    let Some(at) = dock.find_tab(&pane) else {
+        return false;
+    };
+    let node = &dock[at.surface][at.node];
+    node.tabs()
+        .zip(node.get_leaf())
+        .is_some_and(|(tabs, leaf)| tabs.get(leaf.active.0) == Some(&pane))
 }
 
 /// The share of the height the rest takes when the Problems pane is opened under it.

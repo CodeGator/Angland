@@ -1278,6 +1278,42 @@ mod tests {
     }
 
     #[test]
+    fn the_palette_lights_up_the_kind_of_what_is_selected() {
+        let mut app = App::blank();
+        let root = app.doc.root.id;
+        let button = app.doc.create(Kind::Button);
+        let label = app.doc.create(Kind::Label);
+        let (button_id, label_id) = (button.id, label.id);
+        app.doc.insert(root, 0, button).unwrap();
+        app.doc.insert(root, 1, label).unwrap();
+
+        assert!(app.palette_highlight().kinds.is_empty(), "nothing selected");
+        app.select_only(Some(button_id));
+        let h = app.palette_highlight();
+        assert_eq!(h.kinds, vec![Kind::Button]);
+        assert_eq!(h.primary_kind, Some(Kind::Button));
+
+        // Several selected: each kind is lit, the primary is the one to scroll to.
+        app.select_all_of(&[button_id, label_id]);
+        let h = app.palette_highlight();
+        assert!(h.kinds.contains(&Kind::Button) && h.kinds.contains(&Kind::Label));
+        assert_eq!(h.primary_kind, Some(Kind::Label));
+
+        // A use lights up its component, not the Component kind.
+        let (c, use_id) = app.doc.make_component(&[button_id], "Save").unwrap();
+        app.select_only(Some(use_id));
+        let h = app.palette_highlight();
+        assert!(h.kinds.is_empty());
+        assert_eq!(h.components, vec![c]);
+        assert_eq!(h.primary_component, Some(c));
+
+        // The palette draws with it, and a frame later nothing asks to scroll again.
+        let mut harness = Harness::new();
+        harness.frame(&mut app, vec![]);
+        harness.frame(&mut app, vec![]);
+    }
+
+    #[test]
     fn a_menu_is_added_to_a_menu_bar_and_refused_without_one() {
         let mut app = App::blank();
         app.add_widget(Kind::Menu);

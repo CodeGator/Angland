@@ -173,7 +173,11 @@ impl App {
     }
 
     /// The palette's list of the document's components.
-    pub(crate) fn palette_components(&mut self, ui: &mut Ui) {
+    pub(crate) fn palette_components(
+        &mut self,
+        ui: &mut Ui,
+        highlight: &crate::palette::Highlight,
+    ) {
         ui.label(RichText::new("Components").weak().small());
         let list: Vec<(ComponentId, String)> = self
             .doc
@@ -188,12 +192,21 @@ impl App {
             for (id, name) in list {
                 let response = ui
                     .add(
-                        Button::new(format!("{} {name}", crate::icons::of(angland_model::Kind::Use)))
-                            .sense(egui::Sense::click_and_drag()),
+                        Button::selectable(
+                            highlight.components.contains(&id),
+                            format!("{} {name}", crate::icons::of(angland_model::Kind::Use)),
+                        )
+                        .sense(egui::Sense::click_and_drag()),
                     )
                     .on_hover_text(
                         "Click to add a use, or drag onto the canvas or the widget list.\nRight-click to edit the component.",
                     );
+                if highlight.scroll
+                    && highlight.primary_component == Some(id)
+                    && !ui.clip_rect().contains_rect(response.rect)
+                {
+                    response.scroll_to_me(Some(egui::Align::Center));
+                }
                 if response.drag_started() {
                     egui::DragAndDrop::set_payload(ui.ctx(), Payload::Use(id));
                 }
