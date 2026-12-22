@@ -5,6 +5,7 @@
 //! angland-cli generate ui.frx -o src/ui.rs --check  say whether what is there is up to date
 //! angland-cli generate ui.frx -o src/ui.rs --tests src/ui_tests.rs   also write a screen test
 //! angland-cli texts ui.frx -o texts.json            list the texts a translator needs
+//! angland-cli verify ui.frx --code src/ui.rs        for CI: opens, no warnings, code up to date
 //! ```
 //!
 //! The code is the same the designer's Export makes, because both use `angland-codegen`.
@@ -27,6 +28,7 @@ Generates Rust (for egui) from an Angland design.
 Usage:
   angland-cli generate <design.frx> -o <output.rs> [--tests <tests.rs>] [--check]
   angland-cli texts <design.frx> [-o <texts.json>] [--pot] [--force]
+  angland-cli verify <design.frx> [--code <ui.rs> [--tests <tests.rs>]] ... [--allow-warnings]
   angland-cli --help | --version
 
 generate   Writes the Rust code to <output.rs>, and the fonts it uses to a fonts folder beside
@@ -41,6 +43,12 @@ texts      Lists the texts the generated code passes to the translate function, 
            each text with an empty translation, for Poedit and other tools.
 --check    Writes nothing. Says what is missing or out of date, and exits with 1 if anything is.
            Line endings are not compared.
+
+verify     For a continuous-integration job. For each design, checks that it opens (with the files it
+           imports), that it has no warnings, and, when --code (and --tests) follow it, that the
+           checked-in code is what the designer would write now. Writes nothing and compiles
+           nothing: the project's own build does that. Any number of designs may be given; --code
+           and --tests belong to the design before them. --allow-warnings lets warnings pass.
 
 Exit status: 0 done (or up to date), 1 out of date (--check only), 2 could not do it.
 Warnings about the design are written to the error output.
@@ -64,6 +72,18 @@ enum Command {
         tests: Option<String>,
         check: bool,
     },
+    Verify {
+        designs: Vec<Design>,
+        allow_warnings: bool,
+    },
+}
+
+/// One design to verify, and the checked-in files that should have come from it.
+#[derive(Debug, PartialEq, Eq)]
+struct Design {
+    input: String,
+    code: Option<String>,
+    tests: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Command, String> {
@@ -73,6 +93,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
         Some("--version" | "-V") => return Ok(Command::Version),
         Some("generate") => {}
         Some("texts") => return parse_texts(it),
+        Some("verify") => return parse_verify(it),
         Some(other) => return Err(format!("unknown command \"{other}\"")),
     }
     let (mut input, mut output, mut tests, mut check) = (None, None, None, false);
@@ -95,6 +116,52 @@ fn parse(args: &[String]) -> Result<Command, String> {
         output: output.ok_or("where should the code go? give -o <output.rs>")?,
         tests,
         check,
+    })
+}
+
+fn parse_verify<'a>(mut it: impl Iterator<Item = &'a String>) -> Result<Command, String> {
+    let mut designs: Vec<Design> = Vec::new();
+    let mut allow_warnings = false;
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--allow-warnings" => allow_warnings = true,
+            "--code" | "--tests" => {
+                let file = it.next().ok_or(format!("{arg} needs a file name"))?.clone();
+                let design = designs
+                    .last_mut()
+                    .ok_or(format!("{arg} comes after the design it belongs to"))?;
+                let slot = if arg == "--code" {
+                    &mut design.code
+                } else {
+                    &mut design.tests
+                };
+                if slot.replace(file).is_some() {
+                    return Err(format!("{arg} given twice for {}", design.input));
+                }
+            }
+            flag if flag.starts_with('-') => return Err(format!("unknown option \"{flag}\"")),
+            file => designs.push(Design {
+                input: file.to_owned(),
+                code: None,
+                tests: None,
+            }),
+        }
+    }
+    if designs.is_empty() {
+        return Err("which design? give at least one .frx file".into());
+    }
+    if let Some(d) = designs
+        .iter()
+        .find(|d| d.tests.is_some() && d.code.is_none())
+    {
+        return Err(format!(
+            "--tests for {} needs --code too (the test is for the module it makes)",
+            d.input
+        ));
+    }
+    Ok(Command::Verify {
+        designs,
+        allow_warnings,
     })
 }
 
@@ -152,7 +219,71 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             tests,
             check,
         } => generate(&input, &output, tests.as_deref(), check, out, err),
+        Command::Verify {
+            designs,
+            allow_warnings,
+        } => verify(&designs, allow_warnings, out, err),
     }
+}
+
+/// Checks each design without writing anything, and says everything that is wrong before it
+/// stops. The result is the worst thing found.
+fn verify(
+    designs: &[Design],
+    allow_warnings: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let mut status = OK;
+    for d in designs {
+        let doc = match Document::load_file_strict(Path::new(&d.input)) {
+            Ok(doc) => doc,
+            Err(e) => {
+                let _ = writeln!(err, "error: {e}");
+                status = FAILED;
+                continue;
+            }
+        };
+        let generated = angland_codegen::generate(&doc, angland_model::bundled_font_files());
+        let mut problems: Vec<String> = Vec::new();
+        if !allow_warnings {
+            problems.extend(generated.warnings.iter().map(|w| format!("warning: {w}")));
+        }
+        if let Some(code) = &d.code {
+            problems.extend(angland_codegen::files::stale(Path::new(code), &generated));
+            if let Some(tests) = &d.tests {
+                let stem = Path::new(code)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("ui");
+                let text =
+                    angland_codegen::generate_test(&doc, &angland_codegen::module_name(stem));
+                problems.extend(angland_codegen::files::stale_text(Path::new(tests), &text));
+            }
+        }
+        if problems.is_empty() {
+            let _ = writeln!(out, "{}: ok", d.input);
+            continue;
+        }
+        for p in &problems {
+            let _ = writeln!(err, "{}: {p}", d.input);
+        }
+        if let Some(code) = &d.code {
+            let again = d
+                .tests
+                .as_ref()
+                .map_or(String::new(), |t| format!(" --tests {t}"));
+            let _ = writeln!(
+                err,
+                "{}: to bring the code up to date: angland-cli generate {} -o {code}{again}",
+                d.input, d.input
+            );
+        }
+        if status == OK {
+            status = STALE;
+        }
+    }
+    status
 }
 
 fn texts(
@@ -501,5 +632,78 @@ msgid \""
             "{err}"
         );
         assert!(!out.contains("warning"));
+    }
+
+    #[test]
+    fn verify_checks_designs_and_their_code_and_writes_nothing() {
+        let dir = temp("verify");
+        let (form, code) = (
+            sample("form.frx"),
+            dir.join("ui.rs").to_string_lossy().into_owned(),
+        );
+        // No code yet: stale, and nothing written.
+        let (status, _, err) = run_with(&["verify", &form, "--code", &code]);
+        assert!(status == STALE && err.contains("is missing"), "{err}");
+        assert!(err.contains("angland-cli generate"), "{err}");
+        assert!(!Path::new(&code).exists());
+
+        assert_eq!(run_with(&["generate", &form, "-o", &code]).0, OK);
+        let (status, out, err) = run_with(&["verify", &form, "--code", &code]);
+        assert_eq!((status, err.as_str()), (OK, ""), "{out}");
+        assert!(out.contains("form.frx: ok"), "{out}");
+        // Without --code only the design itself is checked.
+        assert_eq!(run_with(&["verify", &form, &sample("controls.frx")]).0, OK);
+        // Another design's code is out of date for this one.
+        let (status, ..) = run_with(&["verify", &sample("controls.frx"), "--code", &code]);
+        assert_eq!(status, STALE);
+
+        // A design with warnings fails, unless that is allowed.
+        let own = sample("own-types.frx");
+        let (status, _, err) = run_with(&["verify", &own]);
+        assert!(status == STALE && err.contains("no binding"), "{err}");
+        assert_eq!(run_with(&["verify", &own, "--allow-warnings"]).0, OK);
+
+        // Every design is looked at; an unreadable one is the worst result.
+        let (status, out, err) = run_with(&["verify", &own, "/no/such.frx", &form]);
+        assert_eq!(status, FAILED, "{err}");
+        assert!(
+            out.contains("form.frx: ok") && err.contains("could not read"),
+            "{out}{err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_checks_the_screen_test_and_refuses_a_confused_command_line() {
+        let dir = temp("verify-tests");
+        let form = sample("form.frx");
+        let code = dir.join("ui.rs").to_string_lossy().into_owned();
+        let tests = dir.join("ui_tests.rs").to_string_lossy().into_owned();
+        assert_eq!(
+            run_with(&["generate", &form, "-o", &code, "--tests", &tests]).0,
+            OK
+        );
+        let args = ["verify", &form, "--code", &code, "--tests", &tests];
+        assert_eq!(run_with(&args).0, OK);
+        std::fs::write(&tests, "// Generated by Angland.\n// old\n").unwrap();
+        let (status, _, err) = run_with(&args);
+        assert!(
+            status == STALE && err.contains("ui_tests.rs is out of date"),
+            "{err}"
+        );
+
+        for bad in [
+            &["verify"][..],
+            &["verify", "--code", "x.rs"],
+            &["verify", "a.frx", "--tests", "t.rs"],
+            &["verify", "a.frx", "--code", "x.rs", "--code", "y.rs"],
+            &["verify", "a.frx", "--wat"],
+            &["verify", "a.frx", "--code"],
+        ] {
+            let (status, _, err) = run_with(bad);
+            assert_eq!(status, FAILED, "{bad:?}");
+            assert!(err.contains("error:"), "{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

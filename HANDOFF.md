@@ -184,7 +184,7 @@ quotes; git has those.
   Natural size is a guess. No function / a bad path: a note and a warning. Parity skips
   `samples/custom.frx` (the look is the program's); `everything` uses a function that draws the
   same box. Reusable components and multi-file designs are not done.
-- **`angland-cli`** (roadmap 1): `generate <frx> -o <rs> [--check]`, exit 0/1 (stale)/2. Binary
+- **`angland-cli`** (roadmap 1): `generate <frx> -o <rs> [--check]`, exit 0/1 (stale)/2; `verify <frx> [--code <rs> [--tests <rs>]]... [--allow-warnings]` (roadmap 11, done: for CI, writes and compiles nothing; warnings fail by default). Binary
   is `angland-cli`, not `angland`, which is the designer. It needs no egui (the bundled fonts live
   in `angland-model`). Export in the designer and the CLI both call `angland_codegen::files`.
   `angland-build` (`generate(design, output)` for build.rs) writes a file under `src/`, not into OUT_DIR, because the generated file's `#![allow]` can't be

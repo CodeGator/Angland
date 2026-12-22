@@ -549,7 +549,7 @@ const GUIDE: &[Section] = &[
              JSON file that maps each one to itself, for a translator to fill in; \
              angland-cli texts design.frx -o texts.json does the same from a terminal (add --pot for a gettext template). In Preview, Load .po… shows the design in the language of a .po file.",
             "To make the code from outside Angland, use angland-cli generate design.frx -o \
-             ui.rs, which can also check that the file is up to date. Or call the angland-build \
+             ui.rs, which can also check that the file is up to date. To check designs in a continuous-integration job, use angland-cli verify design.frx --code ui.rs, which fails if a design does not open, has warnings (unless --allow-warnings) or has code that is not up to date. Or call the angland-build \
              crate from a build.rs, so that the code is made again whenever the design changes. \
              The examples/custom-form folder shows the second.",
         ],

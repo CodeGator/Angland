@@ -4,7 +4,7 @@ What Angland could do next to be more useful in a Rust project, in the order to 
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
 references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 4, 5, 7, 9,
-15, 16 and 17 are done and gone. Items 9 to 17 were added in December 2026; item 3 has only its later steps left.
+11, 15, 16 and 17 are done and gone. Items 9 to 17 were added in December 2026; item 3 has only its later steps left.
 
 ## 3. Reusable components and several files
 
@@ -38,12 +38,6 @@ boxes). Also missing: a screen test per file of a multi-file design (item 3).
 *Missing:* `Reloader` and `examples/live` exist, but using them takes reading the example. A short,
 documented workflow (a dependency line and a few lines of code, the designer and the program side by
 side) would make the edit loop the first thing a new user finds. Related to item 6.
-
-## 11. Verifying a design in the user's own CI
-
-*Missing:* `angland-codegen-check` compiles every sample and compares the generated code with the
-designer, but only for this repository's samples. A command (`angland-cli verify`) that does the
-same for a user's own designs would let them put it in their CI.
 
 ## 12. Accessibility
 
