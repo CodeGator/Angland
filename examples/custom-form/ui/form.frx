@@ -43,6 +43,7 @@ Document(
             Node(
                 id: 6,
                 name: "Rating slider",
+                accessible_name: "Rating slider",
                 widget: Slider(binding: "rating", min: 0.0, max: 5.0, value: 3.0, vertical: false, number: U8),
                 layout: Layout(width: Fill),
             ),

@@ -108,6 +108,21 @@ pub struct Drawn {
     pub paints: Vec<egui::Rect>,
     /// What each of those is: the words of a text, or the kind of shape.
     pub labels: Vec<String>,
+    /// What a screen reader is told, as "Role: label" for each node of the accessibility tree
+    /// that has a label, on the last frame. Empty unless the context had accessibility turned on.
+    pub announced: Vec<String>,
+}
+
+/// The labelled nodes of an accessibility update, as [`Drawn::announced`] has them.
+pub fn announced_by(output: &egui::FullOutput) -> Vec<String> {
+    let Some(update) = &output.platform_output.accesskit_update else {
+        return Vec::new();
+    };
+    update
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| Some(format!("{:?}: {}", node.role(), node.label()?)))
+        .collect()
 }
 
 /// What a shape is, for telling which one differs.
@@ -146,6 +161,7 @@ fn frame_loop<S>(
 ) -> Drawn {
     let mut used = egui::Vec2::ZERO;
     let mut found = Vec::new();
+    let mut announced = Vec::new();
     for _ in 0..frames {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
@@ -156,6 +172,7 @@ fn frame_loop<S>(
             used = ui.min_rect().size();
         });
         output.textures_delta.clear();
+        announced = announced_by(&output);
         found.clear();
         for clipped in &output.shapes {
             flatten(&clipped.shape, &mut found);
@@ -166,6 +183,7 @@ fn frame_loop<S>(
         used,
         paints,
         labels,
+        announced,
     }
 }
 

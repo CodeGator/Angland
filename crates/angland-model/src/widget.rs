@@ -1060,6 +1060,27 @@ impl Widget {
         self.kind().is_container()
     }
 
+    /// Whether a screen reader would have nothing to say about this widget without a name of the
+    /// designer's own: it shows no text, or none that says what it is for. (A text box's hint
+    /// counts as its text.)
+    #[must_use]
+    pub fn needs_accessible_name(&self) -> bool {
+        match self {
+            Widget::Image { .. }
+            | Widget::Slider { .. }
+            | Widget::DragValue { .. }
+            | Widget::ColorPicker { .. }
+            | Widget::ComboBox { .. }
+            | Widget::RadioGroup { .. }
+            | Widget::ProgressBar { .. } => true,
+            Widget::TextEdit { hint: text, .. }
+            | Widget::Button { text, .. }
+            | Widget::Checkbox { text, .. }
+            | Widget::Hyperlink { text, .. } => text.trim().is_empty(),
+            _ => false,
+        }
+    }
+
     /// How a container places its children; `None` for a widget that has none.
     #[must_use]
     pub fn flow(&self) -> Option<Flow> {

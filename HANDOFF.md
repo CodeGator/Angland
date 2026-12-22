@@ -99,6 +99,15 @@ quotes; git has those.
   theme); egui's Copy/Cut/Paste events, and Edit > Paste asks with `RequestPaste`; pasted after the
   selected widget or inside the selected layout, with new ids, all or nothing. **Not tried by hand:** the
   clipboard in a browser, and Edit > Paste.
+- **Accessible names (roadmap 12, done but for a real screen reader):** `Node::accessible_name` (inspector after Tooltip;
+  translated; in `texts`) and `Node::labelled_by` (a Label's id; `resolve_label_links` copies its text into the name of an
+  expanded tree, so runtime (`expanded_root`), codegen (`expanded`) and the inspector's picker agree; `remap_links` keeps links
+  right when widgets are copied, pasted, imported or put in a use). Runtime `leaf.rs` and generated `support.rs.txt`
+  (`accessible`, `accessible_group`) write the same trick twice: the widget is the first usable one drawn inside the wrapper,
+  else the first auto id (`Ui::next_auto_id`), and gets `set_label` through `accesskit_node_builder`; a radio group names its own
+  response as `RadioGroup`. A Custom widget is named only if its function makes a widget (said in the guide). `Widget::needs_accessible_name`
+  drives the warning (property "Accessible name"; a broken link warns on "Labelled by"), so `angland-cli verify` fails on a slider
+  with no name. Not done: the designer's own windows. **Not tried with a real screen reader.**
 - **Translation (roadmap 8, done):** `Document::translate_with` (a path such as `crate::translate`,
   `fn(&str) -> String`, set in the Code tab) makes generated code call it on every text the user reads
   (labels, buttons, checkbox, hint, link, tab pages, titles, tooltips, combo and radio items); the text

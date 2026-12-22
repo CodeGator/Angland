@@ -178,7 +178,13 @@ const GUIDE: &[Section] = &[
             "• Image: A picture kept in the design. See Pictures.",
             "• Custom: A place where your own code draws. See Your own widgets.",
             "Every widget except a layout also has a Tooltip, shown when the pointer rests on it \
-             in Preview and in your program.",
+             in Preview and in your program, and an Accessible name, which a screen reader says for it. \
+             Give one to a widget that shows no text of its own (a picture, a slider, a drop-down, \
+             a progress bar, a text box with no hint): the Problems pane and the widget's mark \
+             say when one is missing. Instead of typing one you can choose a Label in Labelled \
+             by: the widget is then named with that label's words, which stay right when you \
+             change or translate them. A name you type is used before the label. Both are \
+             translated like any other text.",
         ],
         pictures: &[],
     },
@@ -565,6 +571,9 @@ const GUIDE: &[Section] = &[
             "In Design a custom widget is a labelled box, 160 by 80 points unless you give it a \
              size, because Angland can't run your code. With no function, or one that is not a \
              path, the widget draws a note and the Code panel warns.",
+            "Your function is also in charge of what a screen reader says about what it draws. \
+             A widget's Accessible name goes to the first widget your function makes that can be \
+             clicked, dragged or focused (a button, a slider), and to nothing if it only paints.",
         ],
         pictures: &[],
     },

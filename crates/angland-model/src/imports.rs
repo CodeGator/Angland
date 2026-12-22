@@ -108,10 +108,22 @@ pub(crate) fn none_own(components: &[Component]) -> bool {
 }
 
 fn renumber(node: &mut Node, next: &mut u64) {
+    let mut map = std::collections::HashMap::new();
+    renumber_into(node, next, &mut map);
+    crate::document::remap_links(node, &map);
+}
+
+fn renumber_into(
+    node: &mut Node,
+    next: &mut u64,
+    map: &mut std::collections::HashMap<NodeId, NodeId>,
+) {
+    let old = node.id;
     node.id = NodeId(*next);
+    map.insert(old, node.id);
     *next += 1;
     for child in &mut node.children {
-        renumber(child, next);
+        renumber_into(child, next, map);
     }
 }
 

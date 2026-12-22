@@ -473,6 +473,26 @@ impl Plan {
             }
         }
 
+        // Widgets a screen reader could not describe.
+        for n in all {
+            if !n.accessible_name.trim().is_empty() {
+                continue;
+            }
+            if n.labelled_by.is_some() {
+                // The link would have given the name, so it is not to a Label that has text.
+                self.warn_on(n.id, "Labelled by", format!(
+                    "The \"{}\" is labelled by a widget that is gone, is not a label, or has no text, so a screen reader has no name for it.",
+                    n.name
+                ));
+            } else if n.widget.needs_accessible_name() {
+                self.warn_on(n.id, "Accessible name", format!(
+                    "The {} \"{}\" shows no text of its own, so a screen reader can't say what it is. Give it an accessible name.",
+                    n.widget.kind().name().to_lowercase(),
+                    n.name
+                ));
+            }
+        }
+
         // Actions. One raised in repeated rows says which row, so it carries the row's number.
         for n in all {
             if let Widget::Button { action, .. } = &n.widget

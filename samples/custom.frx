@@ -25,6 +25,7 @@ Document(
             Node(
                 id: 4,
                 name: "Points",
+                accessible_name: "Points",
                 widget: Slider(binding: "points", min: 1.0, max: 200.0, value: 50.0, vertical: false),
             ),
             Node(

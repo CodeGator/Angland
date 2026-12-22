@@ -652,7 +652,7 @@ msgid \""
         assert_eq!((status, err.as_str()), (OK, ""), "{out}");
         assert!(out.contains("form.frx: ok"), "{out}");
         // Without --code only the design itself is checked.
-        assert_eq!(run_with(&["verify", &form, &sample("controls.frx")]).0, OK);
+        assert_eq!(run_with(&["verify", &form, &sample("sign-in.frx")]).0, OK);
         // Another design's code is out of date for this one.
         let (status, ..) = run_with(&["verify", &sample("controls.frx"), "--code", &code]);
         assert_eq!(status, STALE);

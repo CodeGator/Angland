@@ -97,7 +97,7 @@ impl std::ops::Deref for Warning {
 pub fn generate(doc: &Document, bundled: &[(&str, &[u8])]) -> Generated {
     // Each use of a component is written out where it is, as the designer draws it.
     let expanded;
-    let doc = if doc.components().is_empty() {
+    let doc = if doc.components().is_empty() && !doc.has_label_links() {
         doc
     } else {
         expanded = doc.expanded();
@@ -493,6 +493,143 @@ mod tests {
     use angland_model::{Kind, Prop, Widget};
 
     use super::*;
+
+    /// `generate`, without the warnings about accessible names, which most of these designs have
+    /// (a widget made only to be generated) and which have their own tests.
+    fn generate(doc: &Document, fonts: &[(&str, &[u8])]) -> Generated {
+        let mut g = super::generate(doc, fonts);
+        g.warnings.retain(|w| w.property != Some("Accessible name"));
+        g
+    }
+
+    #[test]
+    fn a_widget_that_shows_no_text_is_warned_about_until_it_has_an_accessible_name() {
+        let named = |kind, edit: &dyn Fn(&mut Node)| {
+            let mut doc = Document::new();
+            let mut node = doc.create(kind);
+            edit(&mut node);
+            let root = doc.root.id;
+            doc.insert(root, 0, node).unwrap();
+            super::generate(&doc, &[]).warnings
+        };
+        let says = |w: &[Warning]| w.iter().any(|w| w.property == Some("Accessible name"));
+        for kind in [
+            Kind::Image,
+            Kind::Slider,
+            Kind::DragValue,
+            Kind::ColorPicker,
+            Kind::ComboBox,
+            Kind::RadioGroup,
+            Kind::ProgressBar,
+        ] {
+            assert!(says(&named(kind, &|_| {})), "{kind:?}");
+            assert!(
+                !says(&named(kind, &|n| n.accessible_name = "Volume".into())),
+                "{kind:?}"
+            );
+        }
+        // A text box's hint and a button's text are what is said, until they are taken away.
+        let hint = |text: &str| {
+            let text = text.to_owned();
+            named(Kind::TextEdit, &move |n| {
+                if let Widget::TextEdit { hint, .. } = &mut n.widget {
+                    hint.clone_from(&text);
+                }
+            })
+        };
+        assert!(!says(&hint("Search")) && says(&hint("")));
+        assert!(!says(&named(Kind::Button, &|_| {})));
+        assert!(says(&named(Kind::Button, &|n| {
+            if let Widget::Button { text, .. } = &mut n.widget {
+                text.clear();
+            }
+        })));
+        // Text and spacing say all there is to say.
+        for kind in [Kind::Label, Kind::Separator, Kind::Spacer, Kind::Spinner] {
+            assert!(!says(&named(kind, &|_| {})), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_widget_labelled_by_a_label_is_named_with_its_text_and_warns_when_the_link_is_broken() {
+        let mut doc = Document::new();
+        let label = doc.create(Kind::Label);
+        let mut slider = doc.create(Kind::Slider);
+        slider.labelled_by = Some(label.id);
+        let (label_id, slider_id) = (label.id, slider.id);
+        let root = doc.root.id;
+        doc.insert(root, 0, label).unwrap();
+        doc.insert(root, 1, slider).unwrap();
+        if let Some(Widget::Label { text, .. }) = doc.get_mut(label_id).map(|n| &mut n.widget) {
+            *text = "Volume".into();
+        }
+        let g = super::generate(&doc, &[]);
+        assert!(
+            g.code.contains("accessible(ui, \"Volume\", |ui| {"),
+            "{}",
+            g.code
+        );
+        assert!(
+            g.warnings
+                .iter()
+                .all(|w| w.property != Some("Accessible name")),
+            "{:?}",
+            g.warnings
+        );
+        assert!(
+            g.warnings.iter().all(|w| w.property != Some("Labelled by")),
+            "{:?}",
+            g.warnings
+        );
+
+        // The label is gone, and a screen reader would have nothing: that is said, once.
+        doc.remove(label_id).unwrap();
+        let g = super::generate(&doc, &[]);
+        let broken: Vec<_> = g
+            .warnings
+            .iter()
+            .filter(|w| w.property == Some("Labelled by"))
+            .collect();
+        assert!(
+            broken.len() == 1 && broken[0].node == Some(slider_id),
+            "{:?}",
+            g.warnings
+        );
+        assert!(
+            g.warnings
+                .iter()
+                .all(|w| w.property != Some("Accessible name")),
+            "{:?}",
+            g.warnings
+        );
+        assert!(!g.code.contains("accessible(ui, "), "{}", g.code);
+    }
+
+    #[test]
+    fn an_accessible_name_is_written_into_the_code_and_goes_through_translate() {
+        let mut doc = Document::new();
+        let mut slider = doc.create(Kind::Slider);
+        slider.accessible_name = "Say \"volume\"".into();
+        let mut radios = doc.create(Kind::RadioGroup);
+        radios.accessible_name = "Quality".into();
+        let root = doc.root.id;
+        doc.insert(root, 0, slider).unwrap();
+        doc.insert(root, 1, radios).unwrap();
+        let code = generate(&doc, &[]).code;
+        assert!(
+            code.contains("accessible(ui, \"Say \\\"volume\\\"\", |ui| {"),
+            "{code}"
+        );
+        assert!(
+            code.contains("accessible_group(ui, group.id, \"Quality\");"),
+            "{code}"
+        );
+        doc.translate_with = "crate::translate".into();
+        let code = generate(&doc, &[]).code;
+        assert!(code.contains("accessible(ui, &crate::translate("), "{code}");
+        let plain = generate(&Document::new(), &[]).code;
+        assert!(!plain.contains("accessible(ui, "), "{plain}");
+    }
 
     #[test]
     fn a_table_is_generated_striped_with_a_strong_first_row() {

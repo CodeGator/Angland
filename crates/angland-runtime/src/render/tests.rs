@@ -1397,3 +1397,96 @@ fn the_first_row_of_a_table_with_a_header_is_in_the_strong_colour() {
     assert_ne!(colour_of("Cell one"), Some(strong), "{coloured:?}");
     assert_ne!(colour_of("Cell two"), Some(strong), "{coloured:?}");
 }
+
+/// What a screen reader is told: each node of the accessibility tree that has a label, as
+/// (role, label), after drawing `doc` with accessibility on.
+fn announced(doc: &Document) -> Vec<(String, String)> {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut state = State::default();
+    let mut found = Vec::new();
+    for _ in 0..3 {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 400.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show(ui, doc, &mut state, Options::default());
+        });
+        output.textures_delta.clear();
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        found = update
+            .nodes
+            .iter()
+            .map(|(_, node)| {
+                (
+                    format!("{:?}", node.role()),
+                    node.label().unwrap_or("-").to_owned(),
+                )
+            })
+            .collect();
+    }
+    found
+}
+
+#[test]
+fn an_accessible_name_is_what_a_screen_reader_says_for_each_widget() {
+    for kind in [
+        Kind::Button,
+        Kind::TextEdit,
+        Kind::Checkbox,
+        Kind::Hyperlink,
+        Kind::Slider,
+        Kind::DragValue,
+        Kind::ColorPicker,
+        Kind::ComboBox,
+        Kind::RadioGroup,
+        Kind::ProgressBar,
+        Kind::Image,
+        Kind::Spinner,
+    ] {
+        let (mut doc, id) = one(kind, |_| {});
+        let before = announced(&doc);
+        assert!(
+            !before.iter().any(|(_, l)| l == "Zebra"),
+            "{kind:?} before: {before:?}"
+        );
+        doc.get_mut(id).unwrap().accessible_name = "Zebra".into();
+        let after = announced(&doc);
+        assert!(
+            after.iter().any(|(_, l)| l == "Zebra"),
+            "{kind:?} is not announced as Zebra: {after:?}"
+        );
+    }
+}
+
+#[test]
+fn a_widget_labelled_by_a_label_is_announced_with_the_labels_words() {
+    let mut doc = Document::new();
+    let mut label = doc.create(Kind::Label);
+    label.widget = angland_model::Widget::Label {
+        text: "Zebra".into(),
+        role: angland_model::TextRole::Body,
+        look: angland_model::TextLook::default(),
+    };
+    let mut slider = doc.create(Kind::Slider);
+    slider.labelled_by = Some(label.id);
+    let (root, slider_id) = (doc.root.id, slider.id);
+    doc.insert(root, 0, label).unwrap();
+    doc.insert(root, 1, slider).unwrap();
+    let told = announced(&doc);
+    assert!(
+        told.contains(&("Slider".to_owned(), "Zebra".to_owned())),
+        "{told:?}"
+    );
+    // What is typed is said instead.
+    doc.get_mut(slider_id).unwrap().accessible_name = "Quiet".into();
+    let told = announced(&doc);
+    assert!(
+        told.contains(&("Slider".to_owned(), "Quiet".to_owned())),
+        "{told:?}"
+    );
+}

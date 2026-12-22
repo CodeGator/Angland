@@ -63,6 +63,7 @@ Document(
             Node(
                 id: 6,
                 name: "Volume slider",
+                labelled_by: Some(5),
                 widget: Slider(
                     binding: "volume",
                     min: 0.0,
@@ -85,6 +86,7 @@ Document(
             Node(
                 id: 8,
                 name: "Language",
+                accessible_name: "Language",
                 widget: ComboBox(
                     binding: "language",
                     options: [

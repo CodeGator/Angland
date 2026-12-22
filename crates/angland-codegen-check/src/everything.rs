@@ -96,6 +96,7 @@ pub fn everything() -> angland_model::Document {
         {
             let mut node = doc.create(kind);
             node.tooltip = format!("About the {}", kind.name());
+            node.accessible_name = format!("Name of the {}", kind.name());
             // Bindings, actions and values of every kind, some shared between widgets.
             match &mut node.widget {
                 Widget::TextEdit { binding, .. } => *binding = "user name".into(),
@@ -280,6 +281,7 @@ pub fn hostile() -> angland_model::Document {
         let mut node = doc.create(kind);
         node.name = next();
         node.tooltip = next();
+        node.accessible_name = next();
         for prop in node.widget.props_mut() {
             match prop {
                 Prop::Text { value, .. } => *value = next(),

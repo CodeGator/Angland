@@ -157,6 +157,38 @@ fn tooltip(ui: &mut Ui, id: u64, text: &str, body: impl FnOnce(&mut Ui) -> Rect)
     rect
 }
 
+/// Runs `body`, which draws a widget, and gives the widget `name`, which a screen reader says.
+/// The widget is the first that can be used (clicked, dragged or focused) among those `body` drew,
+/// or else the first that `ui` gave an id to, which is how a picture or a bar is found. (The
+/// designer does the same, in `angland-runtime`.)
+fn accessible(ui: &mut Ui, name: &str, body: impl FnOnce(&mut Ui) -> Rect) -> Rect {
+    let first = ui.next_auto_id();
+    let layer = ui.layer_id();
+    let before = ui.ctx().viewport(|v| v.this_pass.widgets.get_layer(layer).count());
+    let rect = body(ui);
+    let found = ui.ctx().viewport(|v| {
+        let widgets = &v.this_pass.widgets;
+        widgets
+            .get_layer(layer)
+            .skip(before)
+            .find(|w| w.sense.interactive() || w.sense.is_focusable())
+            .map(|w| w.id)
+            .or_else(|| widgets.contains(first).then_some(first))
+    });
+    if let Some(id) = found {
+        ui.ctx().accesskit_node_builder(id, |node| node.set_label(name));
+    }
+    rect
+}
+
+/// Gives a set of radio buttons, whose response had the id `id`, the name a screen reader says.
+fn accessible_group(ui: &Ui, id: egui::Id, name: &str) {
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_role(egui::accesskit::Role::RadioGroup);
+        node.set_label(name);
+    });
+}
+
 /// A widget with nothing inside it, in the size it was asked for. `body` is told the width and
 /// height it is to be, where one was set.
 fn sized_leaf(

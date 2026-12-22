@@ -36,26 +36,31 @@ Document(
             Node(
                 id: 6,
                 name: "Volume",
+                accessible_name: "Volume",
                 widget: Slider(binding: "volume", min: 0.0, max: 100.0, value: 50.0, vertical: false, number: U8),
             ),
             Node(
                 id: 7,
                 name: "Retries",
+                accessible_name: "Retries",
                 widget: DragValue(binding: "retries", min: 0.0, max: 10.0, value: 3.0, speed: 1.0, number: I32),
             ),
             Node(
                 id: 8,
                 name: "Theme",
+                accessible_name: "Theme",
                 widget: ComboBox(binding: "theme", options: ["Light", "Dark", "Auto"], selected: 0, enum_type: "crate::Theme", variants: ["Light", "Dark", "Auto"]),
             ),
             Node(
                 id: 20,
                 name: "Quality",
+                accessible_name: "Quality",
                 widget: RadioGroup(binding: "quality", options: ["Low", "High"], selected: 1, horizontal: true, enum_type: "crate::Quality", variants: ["Low", "High"]),
             ),
             Node(
                 id: 9,
                 name: "Progress",
+                accessible_name: "Progress",
                 widget: ProgressBar(binding: "progress", value: 0.25, show_percentage: true),
             ),
             Node(

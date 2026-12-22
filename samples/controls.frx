@@ -39,6 +39,7 @@ Document(
                     Node(
                         id: 5,
                         name: "Slider 1",
+                        accessible_name: "Slider 1",
                         widget: Slider(
                             binding: "volume",
                             min: 0.0,
@@ -57,6 +58,7 @@ Document(
                     Node(
                         id: 7,
                         name: "Drag value 1",
+                        accessible_name: "Drag value 1",
                         widget: DragValue(
                             binding: "retries",
                             min: 0.0,
@@ -75,6 +77,7 @@ Document(
                     Node(
                         id: 9,
                         name: "Combo box 1",
+                        accessible_name: "Combo box 1",
                         widget: ComboBox(
                             binding: "theme",
                             options: [
@@ -97,6 +100,7 @@ Document(
                     Node(
                         id: 11,
                         name: "Radio group 1",
+                        accessible_name: "Radio group 1",
                         widget: RadioGroup(
                             binding: "quality",
                             options: [
@@ -111,6 +115,7 @@ Document(
                     Node(
                         id: 12,
                         name: "Progress bar 1",
+                        accessible_name: "Progress bar 1",
                         widget: ProgressBar(
                             binding: "volume_fraction",
                             value: 0.5,

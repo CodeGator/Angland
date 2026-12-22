@@ -33,6 +33,7 @@ fn collect(n: &Node, found: &mut Vec<String>) {
     let mut widget: Widget = n.widget.clone();
     widget.for_each_text_mut(&mut |t| add(t));
     add(&n.tooltip);
+    add(&n.accessible_name);
     if matches!(n.widget, Widget::Tabs { .. }) {
         for page in &n.children {
             add(&page.name);
@@ -214,6 +215,7 @@ fn translate_node(n: &mut Node, tr: &HashMap<String, String>) {
     };
     n.widget.for_each_text_mut(&mut |t| swap(t));
     swap(&mut n.tooltip);
+    swap(&mut n.accessible_name);
     if matches!(n.widget, Widget::Tabs { .. }) {
         for page in &mut n.children {
             swap(&mut page.name);

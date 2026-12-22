@@ -155,6 +155,16 @@ pub struct Node {
     /// inside them show one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
+    /// What a screen reader says for the widget, where its own text would not do: a picture, a
+    /// slider, a text box with no hint. Empty: nothing is added. Only widgets with nothing inside
+    /// them use one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub accessible_name: String,
+    /// A Label whose text is the accessible name, when none is typed: it stays right when the
+    /// label's text is changed or translated. A typed name wins. The label has to be in the same
+    /// design (or the same component).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labelled_by: Option<NodeId>,
     /// The nodes inside this one. Only containers have any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
@@ -171,6 +181,34 @@ impl Node {
             .iter()
             .filter(is_panel)
             .chain(self.children.iter().filter(|n| !is_panel(n)))
+    }
+
+    /// Gives each widget that has no accessible name of its own, and is labelled by a Label in
+    /// this tree, the text of that Label as its name. A link to something that is not a Label
+    /// here, or to a Label with no text, changes nothing.
+    pub fn resolve_label_links(&mut self) {
+        let mut texts = std::collections::HashMap::new();
+        self.walk(&mut |n| {
+            if let Widget::Label { text, .. } = &n.widget
+                && !text.trim().is_empty()
+            {
+                texts.insert(n.id, text.clone());
+            }
+        });
+        if texts.is_empty() {
+            return;
+        }
+        fn apply(n: &mut Node, texts: &std::collections::HashMap<NodeId, String>) {
+            if n.accessible_name.is_empty()
+                && let Some(text) = n.labelled_by.and_then(|t| texts.get(&t))
+            {
+                n.accessible_name.clone_from(text);
+            }
+            for c in &mut n.children {
+                apply(c, texts);
+            }
+        }
+        apply(self, &texts);
     }
 
     fn find(&self, id: NodeId) -> Option<&Node> {
@@ -311,6 +349,8 @@ impl Document {
                 visible: Gate::Always,
                 enabled: Gate::Always,
                 tooltip: String::new(),
+                accessible_name: String::new(),
+                labelled_by: None,
                 children: Vec::new(),
             },
             next_id: 1,
@@ -503,6 +543,8 @@ impl Document {
             visible: Gate::Always,
             enabled: Gate::Always,
             tooltip: String::new(),
+            accessible_name: String::new(),
+            labelled_by: None,
             children: Vec::new(),
         };
         menu_problem(self.get(parent).map(|p| &p.widget), &probe).is_none()
@@ -543,6 +585,8 @@ impl Document {
             visible: Gate::Always,
             enabled: Gate::Always,
             tooltip: String::new(),
+            accessible_name: String::new(),
+            labelled_by: None,
             children: Vec::new(),
         }
     }
@@ -789,9 +833,21 @@ impl Document {
     }
 
     pub(crate) fn renumber(&mut self, node: &mut Node) {
+        let mut map = std::collections::HashMap::new();
+        self.renumber_into(node, &mut map);
+        remap_links(node, &map);
+    }
+
+    fn renumber_into(
+        &mut self,
+        node: &mut Node,
+        map: &mut std::collections::HashMap<NodeId, NodeId>,
+    ) {
+        let old = node.id;
         node.id = self.fresh_id();
+        map.insert(old, node.id);
         for c in &mut node.children {
-            self.renumber(c);
+            self.renumber_into(c, map);
         }
     }
 
@@ -1283,7 +1339,18 @@ impl Document {
     /// has widgets of its own ([`NodeId::is_inside_use`] tells them from the design's).
     #[must_use]
     pub fn expanded_root(&self) -> Node {
-        self.expand_node(&self.root, 0)
+        let mut root = self.expand_node(&self.root, 0);
+        root.resolve_label_links();
+        root
+    }
+
+    /// Whether any widget takes its accessible name from a label. (Code is then made from
+    /// [`Document::expanded`], where the name is in each widget.)
+    #[must_use]
+    pub fn has_label_links(&self) -> bool {
+        let mut any = self.root.labelled_by.is_some();
+        self.walk_all(|n| any |= n.labelled_by.is_some());
+        any
     }
 
     /// For each widget that is inside a use of a component in the design, the use it is inside
@@ -1551,8 +1618,22 @@ fn inside(use_id: u64, id: u64) -> u64 {
     x | (1 << 63)
 }
 
+/// Points each label link in `node`'s tree at the new id of what it pointed at, where `map` has
+/// one. A link to something outside the tree is left as it was.
+pub(crate) fn remap_links(node: &mut Node, map: &std::collections::HashMap<NodeId, NodeId>) {
+    if let Some(target) = node.labelled_by
+        && let Some(new) = map.get(&target)
+    {
+        node.labelled_by = Some(*new);
+    }
+    for c in &mut node.children {
+        remap_links(c, map);
+    }
+}
+
 fn renumber_inside(n: &mut Node, use_id: u64) {
     n.id = NodeId(inside(use_id, n.id.0));
+    n.labelled_by = n.labelled_by.map(|t| NodeId(inside(use_id, t.0)));
     for c in &mut n.children {
         renumber_inside(c, use_id);
     }
@@ -2743,5 +2824,101 @@ mod tests {
         assert!(!doc.kind_fits_in(Kind::MenuBar, bar_id));
         assert!(doc.kind_fits_in(Kind::Button, bar_id));
         assert!(!doc.kind_fits_in(Kind::Grid, bar_id));
+    }
+
+    /// A design of a Label saying "Volume" and a Slider labelled by it, and their ids.
+    fn labelled_slider() -> (Document, NodeId, NodeId) {
+        let mut doc = Document::new();
+        let mut label = doc.create(Kind::Label);
+        label.widget = Widget::Label {
+            text: "Volume".into(),
+            role: crate::widget::TextRole::Body,
+            look: crate::widget::TextLook::default(),
+        };
+        let mut slider = doc.create(Kind::Slider);
+        slider.labelled_by = Some(label.id);
+        let (l, s) = (label.id, slider.id);
+        doc.insert(doc.root.id, 0, label).unwrap();
+        doc.insert(doc.root.id, 1, slider).unwrap();
+        (doc, l, s)
+    }
+
+    fn name_of(root: &Node, id: NodeId) -> String {
+        let mut found = String::new();
+        root.walk(&mut |n| {
+            if n.id == id {
+                found.clone_from(&n.accessible_name);
+            }
+        });
+        found
+    }
+
+    #[test]
+    fn a_widget_labelled_by_a_label_is_named_with_its_words_unless_a_name_is_typed() {
+        let (mut doc, label, slider) = labelled_slider();
+        assert!(doc.has_label_links());
+        assert_eq!(name_of(&doc.expanded_root(), slider), "Volume");
+        // The label's words change, and so does the name.
+        if let Some(Widget::Label { text, .. }) = doc.get_mut(label).map(|n| &mut n.widget) {
+            *text = "Loudness".into();
+        }
+        assert_eq!(name_of(&doc.expanded_root(), slider), "Loudness");
+        // A typed name wins; nothing is written back into the design itself.
+        doc.get_mut(slider).unwrap().accessible_name = "Mine".into();
+        assert_eq!(name_of(&doc.expanded_root(), slider), "Mine");
+        doc.get_mut(slider).unwrap().accessible_name.clear();
+        assert_eq!(doc.get(slider).unwrap().accessible_name, "");
+        // A link to something that is not a label with words gives nothing, and is not an error.
+        doc.get_mut(slider).unwrap().labelled_by = Some(slider);
+        assert_eq!(name_of(&doc.expanded_root(), slider), "");
+        doc.get_mut(slider).unwrap().labelled_by = Some(NodeId(999));
+        assert_eq!(name_of(&doc.expanded_root(), slider), "");
+        // It is saved and read back.
+        let (doc, _, slider) = labelled_slider();
+        let back = Document::from_ron(&doc.to_ron().unwrap()).unwrap();
+        assert_eq!(back, doc);
+        assert!(back.get(slider).unwrap().labelled_by.is_some());
+    }
+
+    #[test]
+    fn a_copy_of_a_labelled_widget_and_its_label_is_labelled_by_the_copy() {
+        let (mut doc, label, slider) = labelled_slider();
+        // Both in a group, which is copied whole.
+        let group = doc.create(Kind::Group);
+        let group_id = group.id;
+        doc.insert(doc.root.id, 2, group).unwrap();
+        doc.move_node(label, group_id, 0).unwrap();
+        doc.move_node(slider, group_id, 1).unwrap();
+        let copy = doc.duplicate(group_id).unwrap();
+        let copied = doc.get(copy).unwrap();
+        let (new_label, new_slider) = (copied.children[0].id, &copied.children[1]);
+        assert_ne!(new_label, label);
+        assert_eq!(new_slider.labelled_by, Some(new_label));
+        // The original still points at its own.
+        assert_eq!(doc.get(slider).unwrap().labelled_by, Some(label));
+    }
+
+    #[test]
+    fn each_use_of_a_component_has_its_widgets_named_by_its_own_label() {
+        let (mut doc, label, slider) = labelled_slider();
+        let (_, first_use) = doc.make_component(&[label, slider], "Volume row").unwrap();
+        let second_use = doc.duplicate(first_use).unwrap();
+        let drawn = doc.expanded_root();
+        let mut names = Vec::new();
+        drawn.walk(&mut |n| {
+            if matches!(n.widget, Widget::Slider { .. }) {
+                names.push((n.id, n.accessible_name.clone(), n.labelled_by));
+            }
+        });
+        assert_eq!(names.len(), 2);
+        for (id, name, link) in &names {
+            assert_eq!(name, "Volume");
+            // The link leads to a label in the same use, not to the other's.
+            let target = link.unwrap();
+            assert_ne!(target, *id);
+            assert!(target.is_inside_use());
+        }
+        assert_ne!(names[0].2, names[1].2);
+        let _ = second_use;
     }
 }

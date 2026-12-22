@@ -4,7 +4,8 @@ What Angland could do next to be more useful in a Rust project, in the order to 
 of ideas, not a promise: `HANDOFF.md` has what is under way now. Each item says what is missing
 today and why it matters. Finished work is taken out; the numbers stay as they were, so that
 references to them (in the handoff and in commits) still point at the right item. Items 1, 2, 4, 5, 7, 9,
-11, 15, 16 and 17 are done and gone. Items 9 to 17 were added in December 2026; item 3 has only its later steps left.
+11, 15, 16 and 17 are done and gone. Items 9 to 17 were added in December 2026; items 3 and 12 have
+only their later steps left.
 
 ## 3. Reusable components and several files
 
@@ -41,9 +42,12 @@ side) would make the edit loop the first thing a new user finds. Related to item
 
 ## 12. Accessibility
 
-*Missing:* widgets have no accessible name or role of their own. egui supports AccessKit; a label
-and role per widget, written into the generated code, would make the programs it makes usable with a
-screen reader.
+*Done:* an accessible name on every widget, typed or taken from a Label (Labelled by), translated,
+written into generated code and drawn by the runtime, and a design warning for a widget that shows no
+text of its own and has none. egui already gives each widget its role. A Custom widget's own function
+is in charge of what it says (named in the guide). *Missing:* the designer's own windows (the canvas,
+drag and drop and the palette are probably unreadable, but only a try with a screen reader will say
+what), and a try with a real screen reader at all (tests read egui's accessibility tree only).
 
 ## 13. Closing the browser tab with unsaved work
 

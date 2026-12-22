@@ -13,7 +13,12 @@ pub(super) fn leaf(
     w: Option<f32>,
     h: Option<f32>,
 ) -> Rect {
+    // The id the widget about to be drawn is given, which is how it is found again.
+    let (first, before) = (ui.next_auto_id(), widgets_so_far(ui));
     let rect = leaf_body(ui, n, state, options, parent, w, h);
+    if !n.accessible_name.is_empty() && !matches!(n.widget, Widget::RadioGroup { .. }) {
+        name_for_screen_reader(ui, before, first, &n.accessible_name);
+    }
     if !n.tooltip.is_empty() && !options.design {
         // Over the widget, which still gets its own hovering and clicks.
         let id = ui.id().with(("angland-tooltip", n.id));
@@ -21,6 +26,32 @@ pub(super) fn leaf(
             .on_hover_text(n.tooltip.as_str());
     }
     rect
+}
+
+/// How many widgets (and uis) have been put down so far this pass in the layer `ui` draws in.
+pub(super) fn widgets_so_far(ui: &Ui) -> usize {
+    ui.ctx()
+        .viewport(|v| v.this_pass.widgets.get_layer(ui.layer_id()).count())
+}
+
+/// Gives the widget drawn since `before` widgets had been put down the name a screen reader
+/// says: the first that can be used (clicked, dragged or focused), or else the one that was
+/// first given an id by `ui`, which is how a picture or a bar is found. Does nothing if neither
+/// was drawn.
+pub(super) fn name_for_screen_reader(ui: &Ui, before: usize, first: egui::Id, name: &str) {
+    let found = ui.ctx().viewport(|v| {
+        let widgets = &v.this_pass.widgets;
+        widgets
+            .get_layer(ui.layer_id())
+            .skip(before)
+            .find(|w| w.sense.interactive() || w.sense.is_focusable())
+            .map(|w| w.id)
+            .or_else(|| widgets.contains(first).then_some(first))
+    });
+    if let Some(id) = found {
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label(name));
+    }
 }
 
 /// What the widget itself draws. `w` and `h` are the size it is to be, where one was set.
@@ -253,13 +284,20 @@ pub(super) fn leaf_body(
                     ui.radio_value(&mut now, i, item.as_str());
                 }
             };
-            let rect = if *horizontal {
-                ui.horizontal(&mut radios).response.rect
+            let group = if *horizontal {
+                ui.horizontal(&mut radios).response
             } else {
-                ui.vertical(&mut radios).response.rect
+                ui.vertical(&mut radios).response
             };
+            if !n.accessible_name.is_empty() {
+                // The buttons are the group's own: the name belongs to the set of them.
+                ui.ctx().accesskit_node_builder(group.id, |node| {
+                    node.set_role(egui::accesskit::Role::RadioGroup);
+                    node.set_label(n.accessible_name.as_str());
+                });
+            }
             state.values.choices.insert(key, now);
-            rect
+            group.rect
         }
         Widget::ProgressBar {
             value,

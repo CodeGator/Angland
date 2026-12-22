@@ -168,6 +168,7 @@ fn fill(
     kind_of: &dyn Fn(ComponentId, &str) -> Option<ParamKind>,
 ) {
     substitute(&mut node.tooltip, texts);
+    substitute(&mut node.accessible_name, texts);
     node.widget.for_each_text_mut(&mut |t| substitute(t, texts));
     if let Some(binding) = node.widget.binding_mut() {
         rebind(binding, slots);

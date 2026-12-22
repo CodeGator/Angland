@@ -390,7 +390,18 @@ pub(crate) fn leaf(out: &mut Out, plan: &Plan, n: &Node, parent: Flow, width: Si
             plan.text_ref(&n.tooltip)
         ));
     }
+    // A set of radio buttons names its group itself, since its buttons are not the group.
+    let named = !n.accessible_name.is_empty() && !matches!(n.widget, Widget::RadioGroup { .. });
+    if named {
+        out.open(&format!(
+            "accessible(ui, {}, |ui| {{",
+            plan.text_ref(&n.accessible_name)
+        ));
+    }
     body(out, plan, n, parent);
+    if named {
+        out.close("})");
+    }
     if tooltip {
         out.close("})");
     }
@@ -665,10 +676,19 @@ fn body(out: &mut Out, plan: &Plan, n: &Node, parent: Flow) {
             } else {
                 "vertical"
             };
-            if plan.enum_of(n.id).is_some() {
-                out.line(&format!("let rect = ui.{call}(radios).response.rect;"));
-                choice_write_back(out, plan, n, &field);
-                out.line("rect");
+            let named = !n.accessible_name.is_empty();
+            if plan.enum_of(n.id).is_some() || named {
+                out.line(&format!("let group = ui.{call}(radios).response;"));
+                if named {
+                    out.line(&format!(
+                        "accessible_group(ui, group.id, {});",
+                        plan.text_ref(&n.accessible_name)
+                    ));
+                }
+                if plan.enum_of(n.id).is_some() {
+                    choice_write_back(out, plan, n, &field);
+                }
+                out.line("group.rect");
             } else {
                 out.line(&format!("ui.{call}(radios).response.rect"));
             }

@@ -49,6 +49,16 @@ impl App {
         let images: Vec<String> = self.doc.images.iter().map(|i| i.name.clone()).collect();
         let mut import_image = false;
         let testable = self.doc.testable_bindings_from(Some(id));
+        // The Labels a widget can take its accessible name from: the ones in this design (or in
+        // this component), with the words they show.
+        let mut labels: Vec<(angland_model::NodeId, String)> = Vec::new();
+        self.top().walk(&mut |n| {
+            if let angland_model::Widget::Label { text, .. } = &n.widget
+                && n.id != id
+            {
+                labels.push((n.id, format!("{}: {text}", n.name)));
+            }
+        });
         // The properties a check is about are marked, and the one just opened is scrolled to.
         let marked: Vec<&str> = self.findings.properties_of(id).collect();
         let mut focus = self.focus_property.take();
@@ -76,6 +86,34 @@ impl App {
                     ui.label("Tooltip")
                         .on_hover_text("Text shown when the pointer rests on it (in Preview and in the program)");
                     ui.text_edit_singleline(&mut node.tooltip);
+                    ui.end_row();
+
+                    property_label(ui, "Accessible name", &marked, &mut focus).on_hover_text(
+                        "What a screen reader says for it, where its own text would not do (a picture, a slider, a text box with no hint)",
+                    );
+                    ui.text_edit_singleline(&mut node.accessible_name);
+                    ui.end_row();
+
+                    property_label(ui, "Labelled by", &marked, &mut focus).on_hover_text(
+                        "Takes the accessible name from a label, so it stays right when the label's words change or are translated. A name typed above is used instead",
+                    );
+                    let shown = node
+                        .labelled_by
+                        .map_or("(none)".to_owned(), |t| {
+                            labels
+                                .iter()
+                                .find(|(l, _)| *l == t)
+                                .map_or("(a widget that is gone)".to_owned(), |(_, s)| s.clone())
+                        });
+                    ComboBox::from_id_salt(("labelled-by", id.0))
+                        .selected_text(shown)
+                        .width(ui.available_width())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut node.labelled_by, None, "(none)");
+                            for (label, text) in &labels {
+                                ui.selectable_value(&mut node.labelled_by, Some(*label), text);
+                            }
+                        });
                     ui.end_row();
                 }
 
@@ -574,7 +612,12 @@ fn sides_rows(ui: &mut Ui, label: &str, sides: &mut Sides) {
 /// One row of the Behaviour section: "always", "never", or "when a value passes a test".
 /// A property's name, marked if a check is about it, and scrolled into view if it is the one the
 /// user just came for.
-fn property_label(ui: &mut Ui, label: &str, marked: &[&str], focus: &mut Option<&'static str>) {
+fn property_label(
+    ui: &mut Ui,
+    label: &str,
+    marked: &[&str],
+    focus: &mut Option<&'static str>,
+) -> egui::Response {
     let response = if marked.contains(&label) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
@@ -587,6 +630,7 @@ fn property_label(ui: &mut Ui, label: &str, marked: &[&str], focus: &mut Option<
         response.scroll_to_me(Some(egui::Align::Center));
         *focus = None;
     }
+    response
 }
 
 fn gate_row(ui: &mut Ui, salt: (&str, u64), gate: &mut Gate, testable: &[(String, ValueKind)]) {

@@ -3,7 +3,7 @@
 #[path = "../src/everything.rs"]
 mod everything;
 
-use angland_codegen_check::{Drawn, NAMES, label_of, run};
+use angland_codegen_check::{Drawn, NAMES, announced_by, label_of, run};
 use angland_model::Document;
 use angland_runtime::{Options, State, show};
 use egui::{Context, Pos2, RawInput, Rect, Vec2};
@@ -64,6 +64,7 @@ fn designer(doc: &Document) -> Drawn {
         used,
         paints,
         labels,
+        announced: Vec::new(),
     }
 }
 
@@ -258,4 +259,49 @@ fn generated_rows_follow_the_programs_list_and_each_row_has_its_own_values() {
     // A row that is done shows its own "Finished", and only that row does.
     assert_eq!(rows_drawn(vec![todo(false), todo(true), todo(false)]).1, 1);
     assert_eq!(rows_drawn(vec![todo(true), todo(true), todo(false)]).1, 2);
+}
+
+/// What a screen reader is told by the designer's drawing of `doc`.
+fn designer_announces(doc: &Document) -> Vec<String> {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let mut state = State::default();
+    let mut told = Vec::new();
+    for _ in 0..FRAMES {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| show(ui, doc, &mut state, Options::default()));
+        output.textures_delta.clear();
+        told = announced_by(&output);
+    }
+    told
+}
+
+#[test]
+fn the_generated_code_tells_a_screen_reader_what_the_designer_does() {
+    for name in ["everything", "hostile", "bindings"] {
+        let mut want = designer_announces(&document(name));
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        let mut got = run(name, &ctx, SCREEN, FRAMES).announced;
+        // A custom widget is the program's own drawing: the designer's box for it is named, and
+        // the program's function is named only if it makes a widget of its own.
+        want.retain(|t| !t.ends_with("Name of the Custom"));
+        want.sort();
+        got.sort();
+        assert_eq!(want, got, "{name}");
+    }
+    // The names are really in there: a slider, a set of radio buttons and a picture.
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let told = run("everything", &ctx, SCREEN, FRAMES).announced;
+    for want in [
+        "Slider: Name of the Slider",
+        "RadioGroup: Name of the Radio group",
+        "Label: Name of the Image",
+    ] {
+        assert!(told.iter().any(|t| t == want), "{want} in {told:?}");
+    }
 }
