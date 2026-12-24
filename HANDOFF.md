@@ -6,9 +6,9 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-22)
+## Status (2026-12-24)
 
-- **0.6.0** is the working branch. 0.5.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.5.0:
+- **0.7.0** is the working branch. 0.6.0 is released (https://github.com/CodeGator/Angland/releases/tag/v0.6.0:
   installer, portable zip, web zip); the repository is `CodeGator/Angland`, `main` is the last release.
 - Built and checked by tests, clippy and `cargo check` for `wasm32-unknown-unknown`: the model, the
   runtime, and the designer (palette, widget list, canvas with drag-and-drop, inspector, undo and
@@ -151,8 +151,8 @@ quotes; git has those.
   (`-Init` once makes the key and writes `update-key.pub`, which is a placeholder until then; `release.yml` refuses a `release` build
   while it is). The release steps in CLAUDE.md stop for that signing. Re-running the workflow on a draft deletes its signature.
   Copies before 0.6.0 have no check, so only updates *from* a signed release are verified. The key is made (`-Init` done) and backed
-  up in `F:\Angland Key`. **Not done:** signing a real draft with the script (never run: it needs the passphrase), updating from one
-  signed release to the next.
+  up in `F:\Angland Key`. The script has signed 0.6.0 (the first signed release; its signature
+  checks against the key in the repo). **Not done:** updating from 0.6.0 to the next release in a real install.
 - **Imports (roadmap 3, done):** `angland-model/src/imports.rs`. The file saves `imports` (path and
   the names and ids of the components used); the components are not saved (`Component::from` is set,
   `#[serde(skip)]`) but read again by `resolve_imports` / `Document::load_file[_strict]`, which the
