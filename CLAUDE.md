@@ -60,7 +60,8 @@ been run for Angland: if one doesn't fit, say so rather than improvising.
    checks the draft's files against `SHA256SUMS.txt`, asks for the passphrase, signs, checks the
    signature against the key in the repo and uploads `SHA256SUMS.txt.minisig`), and wait. Then check
    `gh release view v<version> --json assets` lists `SHA256SUMS.txt.minisig`. Never ask for the
-   passphrase, read or copy `%USERPROFILE%\.minisign`, or put the key in a workflow. Re-running the
+   passphrase, read the secret key, copy `%USERPROFILE%\.minisign` anywhere unless the owner asks
+   (their backup is `F:\Angland Key`), or put the key in a workflow. Re-running the
    Release workflow on the draft deletes the signature: sign again.
 6. **Publish it:** `gh release edit v<version> --draft=false --latest`. Not before the draft lists
    `SHA256SUMS.txt.minisig`: an unsigned release can't be installed by anyone. Check the tag

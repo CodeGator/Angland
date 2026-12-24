@@ -150,8 +150,9 @@ quotes; git has those.
   2.0.1 default; the passphrase is theirs alone, never ask for it) signs `SHA256SUMS.txt` by hand with `tools/sign-release.ps1`
   (`-Init` once makes the key and writes `update-key.pub`, which is a placeholder until then; `release.yml` refuses a `release` build
   while it is). The release steps in CLAUDE.md stop for that signing. Re-running the workflow on a draft deletes its signature.
-  Copies before 0.6.0 have no check, so only updates *from* a signed release are verified. **Not done:** `-Init`, signing a real
-  draft with the script (never run: it needs the passphrase), updating from one signed release to the next.
+  Copies before 0.6.0 have no check, so only updates *from* a signed release are verified. The key is made (`-Init` done) and backed
+  up in `F:\Angland Key`. **Not done:** signing a real draft with the script (never run: it needs the passphrase), updating from one
+  signed release to the next.
 - **Imports (roadmap 3, done):** `angland-model/src/imports.rs`. The file saves `imports` (path and
   the names and ids of the components used); the components are not saved (`Component::from` is set,
   `#[serde(skip)]`) but read again by `resolve_imports` / `Document::load_file[_strict]`, which the
