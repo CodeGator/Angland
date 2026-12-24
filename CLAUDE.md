@@ -34,12 +34,15 @@ code works). This file holds the rules that must never be missed.
 ## "Release to GitHub"
 
 Means every step below, in order, **without stopping to ask in between** and without asking for
-the next version number. Stop only if a step fails, and say which. A release is not done until it
+the next version number, except the signing stop (step 5), which needs the owner's passphrase.
+Stop also if a step fails, and say which. A release is not done until it
 is published and the next branch exists. These steps are adapted from Dunbrec's and have not yet
 been run for Angland: if one doesn't fit, say so rather than improvising.
 
 1. **Check.** The tree is clean but for what is meant to go. The checks above pass.
    `RUST_VERSION` in both workflows matches `rustc --version` (raise it if not).
+   `crates/angland-app/src/updates/update-key.pub` holds a real key, not the `REPLACE_ME`
+   placeholder (the Release workflow fails while it does).
 2. **Merge the version branch into `main`** and push it as the release:
    `git switch main`, `git pull --ff-only`, `git merge --ff-only <version>`, `git push origin
    main`, then `git push origin main:release`. `main` is kept linear. This starts the **Release**
@@ -50,16 +53,26 @@ been run for Angland: if one doesn't fit, say so rather than improvising.
    web zip and `SHA256SUMS.txt`): download them into a new, empty folder under `target/` and run
    `sha256sum -c SHA256SUMS.txt` there. Don't run what was downloaded; delete that folder once
    the check has passed.
-5. **Publish it:** `gh release edit v<version> --draft=false --latest`. Check the tag
+5. **Signing stop (the one place to stop and ask).** The program installs an update only if
+   `SHA256SUMS.txt` carries the owner's minisign signature, and only the owner has the key's
+   passphrase. Tell the owner to run `powershell -ExecutionPolicy Bypass -File ./tools/sign-release.ps1` in a
+   terminal at the repo root (plain `./tools/sign-release.ps1` is blocked by their execution policy; it
+   checks the draft's files against `SHA256SUMS.txt`, asks for the passphrase, signs, checks the
+   signature against the key in the repo and uploads `SHA256SUMS.txt.minisig`), and wait. Then check
+   `gh release view v<version> --json assets` lists `SHA256SUMS.txt.minisig`. Never ask for the
+   passphrase, read or copy `%USERPROFILE%\.minisign`, or put the key in a workflow. Re-running the
+   Release workflow on the draft deletes the signature: sign again.
+6. **Publish it:** `gh release edit v<version> --draft=false --latest`. Not before the draft lists
+   `SHA256SUMS.txt.minisig`: an unsigned release can't be installed by anyone. Check the tag
    `v<version>` is on the pushed commit. A published release and its tag can't be changed; if
    something is wrong, raise the version.
-6. **Start the next version branch** from `main`: `git switch -c <next> main`, `<next>` being the
+7. **Start the next version branch** from `main`: `git switch -c <next> main`, `<next>` being the
    next minor number unless told otherwise. First commit: `cargo xtask version set <next>`, update
    the version sentences at the top of `HANDOFF.md`, stage those files by name and commit as
    "Start X.Y.Z: bump the version", then `git push -u origin <next>`. The release workflow refuses
    to build while `Cargo.toml` matches a published release.
-7. **Move open pull requests** to the new branch (`gh pr edit <number> --base <next>`).
-8. **Delete the old version branch**, locally and on GitHub, only if no open pull request targets
+8. **Move open pull requests** to the new branch (`gh pr edit <number> --base <next>`).
+9. **Delete the old version branch**, locally and on GitHub, only if no open pull request targets
    it and all its commits are in `main` (`git branch --merged main`).
-9. **Report** the link, the checksum and workflow results, the current branch, that the bump
+10. **Report** the link, the checksum and workflow results, the current branch, that the bump
    commit was pushed, and anything left undone.

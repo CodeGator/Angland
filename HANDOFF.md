@@ -138,12 +138,20 @@ quotes; git has those.
   palette group or panel is not named in it. Written from the code and not yet read by the owner.
 - **Updates (Help > Check for updates…, native only), ported from Dunbrec:** `angland-app/src/updates.rs`
   (the window), `updates/download.rs` (HTTPS from this repository's releases only, SHA-256 against
-  `SHA256SUMS.txt`), `updates/install.rs` (a copy of the program in the temp folder waits for the app to close,
+  `SHA256SUMS.txt`, which must carry the owner's minisign signature `SHA256SUMS.txt.minisig`, checked with
+  `minisign-verify` against `updates/update-key.pub` before anything in it is believed; see **Signed updates**),
+  `updates/install.rs` (a copy of the program in the temp folder waits for the app to close,
   runs `msiexec /passive`, starts the app with `--after-update <report>`), `app/updating.rs` (`Leave::Update`
   asks about unsaved work first; the saved file is reopened). Installed vs portable is the installer's
   `HKLM\Software\CodeGator\Angland\InstallFolder`. Nothing is checked at startup. **Not tried against a real
   release:** the download, the install and the restart (tests use stand-ins); try it from an installed 0.2.0
   (Help > Check for updates should offer 0.3.0). `cargo deny` passes (checked for the 0.3.0 release).
+- **Signed updates (0.6.0, patterned on Rostod's):** the owner's secret key `~/.minisign/angland.key` (SLH-DSA, the minisign
+  2.0.1 default; the passphrase is theirs alone, never ask for it) signs `SHA256SUMS.txt` by hand with `tools/sign-release.ps1`
+  (`-Init` once makes the key and writes `update-key.pub`, which is a placeholder until then; `release.yml` refuses a `release` build
+  while it is). The release steps in CLAUDE.md stop for that signing. Re-running the workflow on a draft deletes its signature.
+  Copies before 0.6.0 have no check, so only updates *from* a signed release are verified. **Not done:** `-Init`, signing a real
+  draft with the script (never run: it needs the passphrase), updating from one signed release to the next.
 - **Imports (roadmap 3, done):** `angland-model/src/imports.rs`. The file saves `imports` (path and
   the names and ids of the components used); the components are not saved (`Component::from` is set,
   `#[serde(skip)]`) but read again by `resolve_imports` / `Document::load_file[_strict]`, which the

@@ -1,6 +1,7 @@
 # Checks Angland, then builds the Windows program (an installer and a portable zip) and the web
 # version (a zip of a folder to serve), none of them code-signed. On the release branch it also
-# drafts the GitHub release; publishing it is done by hand (HANDOFF.md). Not yet run: the first
+# drafts the GitHub release; signing its checksums (tools/sign-release.ps1, which needs the maintainer's
+# passphrase) and publishing it are done by hand (HANDOFF.md). Not yet run: the first
 # release will show what needs fixing.
 name: Release
 
@@ -30,6 +31,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The program installs an update only if its checksums are signed with the key in this file, so
+      # a release built with the placeholder could never be installed by anyone.
+      - name: Check that the update key is real
+        if: github.ref == 'refs/heads/release'
+        run: |
+          if grep -q REPLACE_ME crates/angland-app/src/updates/update-key.pub; then
+            echo "::error::update-key.pub is still the placeholder. Run tools/sign-release.ps1 -Init and commit the key."
+            exit 1
+          fi
 
       # Pinned, so that a release is built with the Rust that Angland was tested with. Change it
       # deliberately, here and in check.yml.
@@ -167,4 +178,10 @@ jobs:
             gh release upload "$tag" "${files[@]}" --clobber
             gh release edit "$tag" --target "$GITHUB_SHA" --title "$title" \
               --prerelease="$prerelease" --notes "$notes"
+          fi
+
+          # The checksums may have changed, so a signature already on the draft is not to be trusted.
+          # The maintainer signs again (tools/sign-release.ps1) once the build is done.
+          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx 'SHA256SUMS.txt.minisig'; then
+            gh release delete-asset "$tag" SHA256SUMS.txt.minisig --yes
           fi

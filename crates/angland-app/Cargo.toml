@@ -50,6 +50,8 @@ pollster = "0.4"
 # it against the release's checksum file.
 ureq = "3"
 sha2 = "0.11.3"
+# Checks the signature on a release's checksum file against the key built into the program.
+minisign-verify = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 # Where the installer put the program, to tell an installed copy from a portable one.

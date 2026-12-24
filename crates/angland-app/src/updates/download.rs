@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 
 use super::Problem;
@@ -22,8 +23,17 @@ const FILE_SERVERS: [&str; 2] = [
 ];
 /// The release file that lists the others' SHA-256.
 const CHECKSUMS: &str = "SHA256SUMS.txt";
+/// The release file that holds the maintainer's signature on [`CHECKSUMS`], made with minisign.
+const SIGNATURE: &str = "SHA256SUMS.txt.minisig";
+/// The key a release's checksum file has to be signed with: the public half of the maintainer's own
+/// key, which is not kept anywhere GitHub can reach. Until `tools/sign-release.ps1 -Init` has put
+/// the real one there it is a placeholder, which trusts nothing.
+const UPDATE_KEY: &str = include_str!("update-key.pub");
 /// The longest checksum file that is read (bytes).
 const MOST_CHECKSUMS: u64 = 64 << 10;
+/// The longest signature that is read (bytes). minisign's default key is SLH-DSA, whose signatures
+/// are about 10 KB as text.
+const MOST_SIGNATURE: u64 = 32 << 10;
 /// The largest installer that is taken (bytes).
 const MOST_INSTALLER: u64 = 200 << 20;
 /// The longest one file may take to arrive.
@@ -65,6 +75,7 @@ impl Download {
         let from = From {
             releases: releases.to_string(),
             strict,
+            key: key_for(strict),
         };
         let (version, repaint) = (version.to_string(), ctx.clone());
         let progress = Progress {
@@ -112,6 +123,9 @@ struct From {
     /// HTTPS and the allowed servers only. Tests ask a stand-in on this
     /// computer without it.
     strict: bool,
+    /// The public key (as minisign's file has it) the checksum file's signature has to be made with.
+    /// Tests ask a stand-in on this computer, which has none.
+    key: Option<String>,
 }
 
 #[derive(Default)]
@@ -119,6 +133,12 @@ struct Progress {
     done: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
     cancel: Arc<AtomicBool>,
+}
+
+/// The key a download is checked against: the one built in, unless `strict` is off, which only
+/// tests' stand-in servers do.
+fn key_for(strict: bool) -> Option<String> {
+    strict.then(|| UPDATE_KEY.to_string())
 }
 
 /// The name of a release's installer.
@@ -193,6 +213,32 @@ fn checksum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Checks that `signature` (the text of a `.minisig` file) is the owner of `key`'s signature on
+/// `sums`, so that the checksums, and the installer they vouch for, are what the owner released.
+/// Only current signatures count, not the old format that did not cover a file's name.
+fn verify_sums(key: &str, sums: &str, signature: &str) -> Result<(), Problem> {
+    if key.contains("REPLACE_ME") {
+        return Err(Problem::new(
+            "This copy of Angland has no update key built in, so it cannot check an update and will \
+             not install one.",
+        ));
+    }
+    let key = PublicKey::decode(key)
+        .map_err(|e| Problem::with("The update key built into Angland is not a valid key.", e))?;
+    let signature = Signature::decode(signature).map_err(|e| {
+        Problem::with(
+            "The release's signature could not be read, so the update was not installed.",
+            e,
+        )
+    })?;
+    key.verify(sums.as_bytes(), &signature, false).map_err(|e| {
+        Problem::with(
+            "The release's checksums are not signed by Angland's owner, so the update was not installed.",
+            e,
+        )
+    })
+}
+
 /// The SHA-256 of what `from` reads, in lower-case hexadecimal.
 pub(super) fn sha256_of(mut from: impl Read) -> std::io::Result<String> {
     let mut hash = Sha256::new();
@@ -255,6 +301,26 @@ fn fetch(from: &From, version: &str, progress: &Progress) -> Result<Ready, Probl
         .limit(MOST_CHECKSUMS)
         .read_to_string()
         .map_err(|e| Problem::with("The release's checksum file could not be read.", e))?;
+    // Before anything the checksums say is believed.
+    if let Some(key) = &from.key {
+        let signature = open(from, format!("{tag}{SIGNATURE}"))
+            .map_err(|problem| {
+                if problem.text.contains("missing a file") {
+                    Problem::with(
+                        "This release is not signed, so Angland will not install it.",
+                        SIGNATURE,
+                    )
+                } else {
+                    problem
+                }
+            })?
+            .body_mut()
+            .with_config()
+            .limit(MOST_SIGNATURE)
+            .read_to_string()
+            .map_err(|e| Problem::with("The release's signature could not be read.", e))?;
+        verify_sums(key, &sums, &signature)?;
+    }
     let expected = checksum_for(&sums, &name).ok_or_else(|| {
         Problem::with(
             "The release's checksum file does not list the installer.",
@@ -335,6 +401,7 @@ mod tests {
         let from = From {
             releases: format!("{}/", stand_in_files(files)),
             strict: false,
+            key: None,
         };
         fetch(&from, "9.1.0", progress)
     }
@@ -407,6 +474,120 @@ mod tests {
         assert!(missing.text.contains("missing"), "{missing:?}");
     }
 
+    // Made with minisign 2.0.1, as the real ones are, from keys made for these tests only and
+    // whose secret halves were thrown away: `test-key.pub` signed the checksums of `INSTALLER`
+    // (`SIGNED_SUMS`), `other-key.pub` signed nothing here.
+    const TEST_KEY: &str = include_str!("testdata/test-key.pub");
+    const OTHER_KEY: &str = include_str!("testdata/other-key.pub");
+    const SIGNATURE_FILE: &str = include_str!("testdata/SHA256SUMS.txt.minisig");
+    const SIG_PATH: &str = "/v9.1.0/SHA256SUMS.txt.minisig";
+
+    fn signed_sums() -> String {
+        format!("{}  Angland-9.1.0-x64.msi\n", sum())
+    }
+
+    /// What fetching from a stand-in that serves `sums` and `signature` (and the installer, which
+    /// is asked for only if they are believed) gives, trusting `key`.
+    fn fetched_signed(key: &str, sums: &str, signature: (&str, Vec<u8>)) -> Result<Ready, Problem> {
+        let from = From {
+            releases: format!(
+                "{}/",
+                stand_in_files(vec![
+                    (SUMS_PATH, "200 OK", sums.as_bytes().to_vec()),
+                    (SIG_PATH, signature.0, signature.1),
+                    (MSI_PATH, "200 OK", INSTALLER.to_vec()),
+                ])
+            ),
+            strict: false,
+            key: Some(key.to_string()),
+        };
+        fetch(&from, "9.1.0", &Progress::default())
+    }
+
+    fn ok(signature: &str) -> (&str, Vec<u8>) {
+        ("200 OK", signature.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn a_release_is_installed_only_if_its_checksums_carry_the_owners_signature() {
+        // What minisign wrote is accepted, with the line endings it wrote (Windows') or others.
+        let ready = fetched_signed(TEST_KEY, &signed_sums(), ok(SIGNATURE_FILE)).unwrap();
+        discard(&ready.folder);
+        let unix = SIGNATURE_FILE.replace("\r\n", "\n");
+        let ready =
+            fetched_signed(&TEST_KEY.replace("\r\n", "\n"), &signed_sums(), ok(&unix)).unwrap();
+        discard(&ready.folder);
+
+        // A flipped character in the middle of the signature's long line.
+        let mut flipped = SIGNATURE_FILE.to_string();
+        let at = flipped.find("\n").unwrap() + 400;
+        let was = flipped.remove(at);
+        flipped.insert(at, if was == 'A' { 'B' } else { 'A' });
+        let oversized = format!("{SIGNATURE_FILE}{}", "A".repeat(40 << 10));
+        let changed = signed_sums().replace("110", "111");
+
+        for (key, sums, signature, why) in [
+            (TEST_KEY, signed_sums(), ok(&flipped), "not installed"),
+            (TEST_KEY, changed, ok(SIGNATURE_FILE), "not signed by"),
+            (
+                OTHER_KEY,
+                signed_sums(),
+                ok(SIGNATURE_FILE),
+                "not signed by",
+            ),
+            (
+                TEST_KEY,
+                signed_sums(),
+                ok("not a signature"),
+                "could not be read",
+            ),
+            (TEST_KEY, signed_sums(), ok(""), "could not be read"),
+            (TEST_KEY, signed_sums(), ok(&oversized), "could not be read"),
+            (
+                TEST_KEY,
+                signed_sums(),
+                ("404 Not Found", Vec::new()),
+                "is not signed",
+            ),
+            (
+                "not a key",
+                signed_sums(),
+                ok(SIGNATURE_FILE),
+                "not a valid key",
+            ),
+            (
+                UPDATE_KEY,
+                signed_sums(),
+                ok(SIGNATURE_FILE),
+                // The key built in is still the placeholder, or a real one that did not sign this.
+                if UPDATE_KEY.contains("REPLACE_ME") {
+                    "no update key"
+                } else {
+                    "not signed by"
+                },
+            ),
+        ] {
+            let problem = fetched_signed(key, &sums, signature).expect_err(why);
+            assert!(problem.text.contains(why), "{why}: {problem:?}");
+            // Refused on the signature, before the installer was asked for or compared.
+            assert!(
+                !problem.text.contains("downloaded installer"),
+                "{problem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_key_built_in_is_a_real_key_or_the_placeholder_that_trusts_nothing() {
+        assert!(
+            UPDATE_KEY.contains("REPLACE_ME") || PublicKey::decode(UPDATE_KEY).is_ok(),
+            "{UPDATE_KEY}"
+        );
+        // Production asks for the signature: a download from GitHub always has a key.
+        assert_eq!(key_for(true).as_deref(), Some(UPDATE_KEY));
+        assert_eq!(key_for(false), None);
+    }
+
     #[test]
     fn a_redirect_is_followed() {
         let moved = stand_in_files(vec![("/real", "200 OK", INSTALLER.to_vec())]);
@@ -418,6 +599,7 @@ mod tests {
         let from = From {
             releases: String::new(),
             strict: false,
+            key: None,
         };
         let mut reply = open(&from, format!("{first}/asked")).unwrap();
         assert_eq!(reply.body_mut().read_to_vec().unwrap(), INSTALLER);
@@ -450,6 +632,7 @@ mod tests {
         let from = From {
             releases: String::new(),
             strict: true,
+            key: None,
         };
         let problem = open(&from, "https://example.com/a".into()).unwrap_err();
         assert!(problem.text.contains("led away"), "{problem:?}");
