@@ -10,7 +10,10 @@ all-features = true
 # comes with another crate is that crate's to replace.
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+# zbus (RUSTSEC-2026-0724, a message can cut a program off from D-Bus) is Linux only, with eframe's
+# accessibility: it is in no Windows build. Its users there don't yet allow a fixed version.
+# Drop this when egui brings one.
+ignore = ["RUSTSEC-2026-0724"]
 
 [sources]
 unknown-registry = "deny"
