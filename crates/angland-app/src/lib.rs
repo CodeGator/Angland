@@ -8,6 +8,8 @@ mod app;
 mod canvas;
 mod code_ui;
 mod components_ui;
+#[cfg(not(target_arch = "wasm32"))]
+mod data_folder;
 mod dock;
 mod files;
 mod findings;
@@ -65,5 +67,7 @@ pub fn run_update_helper(job: &std::path::Path) {
 pub fn tidy_updates() {
     updates::install::tidy();
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub use data_folder::storage;
 #[cfg(not(target_arch = "wasm32"))]
 pub use splash::run as run_splash;

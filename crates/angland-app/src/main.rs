@@ -22,6 +22,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport,
+        persistence_path: angland_app::storage("app.ron"),
         ..Default::default()
     };
     // The splash screen is a program of its own, run to its end before the real window is made:
